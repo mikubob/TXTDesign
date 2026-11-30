@@ -10,11 +10,17 @@ public final class EditorModel {
     /** 事务内两次替换间隔不超过该毫秒数才可能合并为一条历史。 */
     public static final long MERGE_WINDOW_MILLIS = 500;
     private static final long MERGE_WINDOW_NANOS = MERGE_WINDOW_MILLIS * 1_000_000L;
+    /** 保存点不在历史栈上（只保存了旧快照）时用它占位，避免与"栈空"的 null 混淆。 */
+    private static final Object NO_POINT = new Object();
     private final LineIndex lines = new LineIndex();
     private final GapBuffer buffer = new GapBuffer();
     private final Deque<Edit> undo = new ArrayDeque<Edit>();
     private final Deque<Edit> redo = new ArrayDeque<Edit>();
     private String savedText = "";
+    /** 代理项对数量；每对计 1，getCodePointCount 靠它免扫全文。 */
+    private int surrogatePairs;
+    /** 保存时的历史栈顶引用：位置相同就是同一文本，不必逐字比较。 */
+    private Object savePoint = NO_POINT;
     private int selectionStart;
     private int selectionEnd;
     private boolean inTransaction;
@@ -27,23 +33,38 @@ public final class EditorModel {
     public int getSelectionEnd() { return selectionEnd; }
     /** 最近一次保存的文本；会话快照用它恢复未保存状态。 */
     public String getSavedText() { return savedText; }
-    public boolean canUndo() { return !undo.isEmpty() || pending != null && !pending.removed.equals(pending.inserted); }
+    public boolean canUndo() { return !undo.isEmpty() || pending != null && changesText(pending); }
     public boolean canRedo() { return !redo.isEmpty(); }
-    public boolean isModified() { return !savedText.contentEquals(buffer); }
-    public void markSaved() { savedText = getText(); }
+    /** O(1)：栈位置回到保存点即同一文本；只有"保存的是旧快照"时才退化为一次比较。 */
+    public boolean isModified() {
+        if (savePoint == NO_POINT) return !savedText.contentEquals(buffer);
+        return undo.peek() != savePoint || pending != null && changesText(pending);
+    }
+    public void markSaved() { savedText = getText(); savePoint = settledTop(); }
     /** The snapshot actually written; permits adapters to keep newer edits dirty. */
-    public void markSaved(String snapshot) { savedText = TextCodec.normalize(snapshot); }
+    public void markSaved(String snapshot) {
+        savedText = TextCodec.normalize(snapshot);
+        savePoint = savedText.contentEquals(buffer) ? settledTop() : NO_POINT;
+    }
+
+    /** 保存前把待合并的编辑落栈：否则保存点在栈里不可见，isModified 会一直为真。 */
+    private Object settledTop() {
+        commitPending();
+        return undo.peek();
+    }
 
     public void load(String text) {
         String normalized = TextCodec.normalize(text);
         buffer.replace(0, buffer.length(), normalized);
         lines.load(buffer);
+        surrogatePairs = pairs(normalized);
         undo.clear();
         redo.clear();
         pending = null;
         inTransaction = false;
         selectionStart = selectionEnd = 0;
         savedText = normalized;
+        savePoint = null; // 加载后历史栈为空
     }
 
     public void setSelection(int start, int end) {
@@ -141,16 +162,22 @@ public final class EditorModel {
     public int replaceAll(String pattern, String replacement) {
         TextCodec.validateUnicode(pattern);
         String inserted = TextCodec.normalize(replacement);
-        int count = Kmp.replaceAll(buffer, pattern, inserted, null);
+        int[] bounds = Kmp.bounds(buffer, pattern);
+        int count = bounds[2];
         if (count == 0 || pattern.equals(inserted)) return count;
+        int first = bounds[0], last = bounds[1];
         long outputLength = length() + (long) count * (inserted.length() - pattern.length());
         if (outputLength > TextCodec.FILE_LIMIT_BYTES) throw new IllegalArgumentException(TextKeys.REPLACE_TOO_LARGE);
-        StringBuilder out = new StringBuilder((int) outputLength);
-        Kmp.replaceAll(buffer, pattern, inserted, out);
-        if (TextCodec.exceedsUtf8Limit(out, TextCodec.FILE_LIMIT_BYTES))
-            throw new IllegalArgumentException(TextKeys.REPLACE_TOO_LARGE);
+        // 只重建首末匹配之间这一段：把整篇 16 MiB 塞进一条撤销记录既费内存又要再校验一遍。
+        StringBuilder out = new StringBuilder((int) (last - first + count * (long) (inserted.length() - pattern.length())));
+        Kmp.replaceAll(buffer.subSequence(first, last), pattern, inserted, out);
+        int head = TextCodec.utf8Length(buffer, 0, first, TextCodec.FILE_LIMIT_BYTES);
+        int middle = TextCodec.utf8Length(out, 0, out.length(), TextCodec.FILE_LIMIT_BYTES);
+        int tail = TextCodec.utf8Length(buffer, last, length(), TextCodec.FILE_LIMIT_BYTES);
+        if ((long) head + middle + tail > TextCodec.FILE_LIMIT_BYTES) throw new IllegalArgumentException(TextKeys.REPLACE_TOO_LARGE);
         endTransaction();
-        replace(0, length(), out.toString());
+        int after = first + out.length() + (length() - last);
+        replace(first, last, out.toString(), after, after);
         return count;
     }
 
@@ -227,14 +254,25 @@ public final class EditorModel {
         return line < 1 || line > lines.count() ? -1 : lines.start(line - 1);
     }
 
-    public int getCodePointCount() { return Character.codePointCount(buffer, 0, length()); }
+    public int getCodePointCount() { return length() - surrogatePairs; }
     public int getLineCount() { return lines.count(); }
     public int lineAt(int offset) { return lines.lineOf(offset) + 1; }
 
     private void updateBuffer(int start, int oldEnd, String inserted) {
+        int removedPairs = 0;
+        for (int i = start; i < oldEnd; i++) if (Character.isHighSurrogate(buffer.charAt(i))) removedPairs++;
         buffer.replace(start, oldEnd, inserted);
+        surrogatePairs += pairs(inserted) - removedPairs;
         lines.update(buffer, start, oldEnd, start + inserted.length());
     }
+
+    private static int pairs(CharSequence text) {
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) if (Character.isHighSurrogate(text.charAt(i))) count++;
+        return count;
+    }
+
+    private static boolean changesText(Edit edit) { return !edit.removed.equals(edit.inserted); }
 
     private void record(Edit edit) {
         if (!inTransaction) { push(edit); return; }
@@ -266,7 +304,7 @@ public final class EditorModel {
     private void commitPending() {
         Edit done = pending;
         pending = null;
-        if (done != null && !done.removed.equals(done.inserted)) push(done);
+        if (done != null && changesText(done)) push(done);
     }
 
     private void push(Edit edit) {

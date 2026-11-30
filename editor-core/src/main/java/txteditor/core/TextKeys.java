@@ -1,5 +1,7 @@
 package txteditor.core;
 
+import java.util.Locale;
+
 /** 两端共用的用户可见文案键；默认中文文案放在核心，平台只负责呈现方式。 */
 public final class TextKeys {
     public static final String SAVE_FAILED = "save.failed";
@@ -10,6 +12,19 @@ public final class TextKeys {
     public static final String TOO_LARGE_PARTIAL = "file.tooLargePartial";
     /** 超限且不能按只读打开时使用；文案必须说明文件没有被打开。 */
     public static final String TOO_LARGE_REFUSED = "file.tooLargeRefused";
+
+    public static final String RECENT_FILES = "最近文件";
+    public static final String NEED_PATTERN = "请输入查找词";
+    public static final String FIND_PATTERN = "查找词 · 区分大小写";
+    public static final String LEAVE_TITLE = "离开前保存";
+    public static final String LEAVE_MESSAGE = "file.leave";
+    public static final String SAVE = "保存";
+    public static final String SAVE_AS = "另存为";
+    public static final String DISCARD = "放弃修改";
+    public static final String CANCEL = "取消";
+    public static final String SAVE_INCOMPLETE = "保存未完成";
+    public static final String CONTINUE_EDITING = "继续编辑";
+    public static final String OVERWRITE = "覆盖原文件";
 
     public static final String PREVIOUS_MATCH = "上一处";
     public static final String TOGGLE_FOLD = "折叠或展开代码块";
@@ -44,10 +59,11 @@ public final class TextKeys {
         else if (MATCH_COUNT.equals(key)) template = "共 %d 处匹配";
         else if (LINE_RANGE.equals(key)) template = "输入行号（1–%d）";
         else if (NOT_FOUND.equals(key)) template = "未找到：%s";
-        else if (EXTERNALLY_MODIFIED.equals(key)) template = "文件已被其他程序修改：%s";
+        else if (EXTERNALLY_MODIFIED.equals(key)) template = "无法确认原文件 %s 未被修改。覆盖会替换它的现有内容。";
+        else if (LEAVE_MESSAGE.equals(key)) template = "“%s”有未保存的修改。放弃会丢失这些修改。";
         else if (TOO_LARGE_PARTIAL.equals(key)) template = "文件超过 %s 上限，仅显示开头部分，已按只读方式打开。";
         else if (TOO_LARGE_REFUSED.equals(key)) template = "文件超过 %s 上限，未打开；当前内容保留。";
         else return args.length == 0 ? key : key + "：" + args[0];
-        return args.length == 0 ? template : String.format(template, args);
+        return args.length == 0 ? template : String.format(Locale.ROOT, template, args);
     }
 }

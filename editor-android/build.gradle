@@ -8,8 +8,8 @@ android {
         applicationId 'txteditor.android'
         minSdk 26
         targetSdk 35
-        versionCode 9
-        versionName '1.8.0'
+        versionCode 10
+        versionName '1.9.0'
         testApplicationId 'txteditor.android.tests'
         testInstrumentationRunner 'txteditor.android.DeviceTests'
     }
@@ -24,7 +24,7 @@ android {
     sourceSets.main.java.srcDir '../editor-core/src/main/java'
     buildTypes {
         release {
-            // 发布包沿用调试证书，保证自动构建之间可覆盖安装；混淆后体积约为调试包的四分之一
+            // 发布包使用当前构建机的调试证书，证书不同的 APK 无法互相覆盖安装。
             signingConfig signingConfigs.debug
             minifyEnabled true
             shrinkResources true

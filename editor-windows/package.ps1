@@ -1,4 +1,4 @@
-﻿param([string]$Version = '1.8.0', [string]$Nsis)
+﻿param([string]$Version = '1.9.0', [string]$Nsis)
 $ErrorActionPreference = 'Stop'
 # jpackage / NSIS 与内层 build.ps1 都会往 stderr 写进度与警告，Windows PowerShell 5.1 在 Stop 下
 # 会把它们升级成 NativeCommandError；外部程序统一只看退出码。
@@ -44,9 +44,12 @@ try {
     [IO.File]::WriteAllText($license, [IO.File]::ReadAllText((Join-Path $image 'THIRD-PARTY-NOTICES.md')), (New-Object Text.UTF8Encoding($true)))
     $uninstall = Join-Path $packageRoot 'uninstall.nsh'
     $entries = Get-ChildItem -LiteralPath $image -Recurse -Force
+    $files = $entries | Where-Object { !$_.PSIsContainer }
+    # 只计应用镜像，安装目录里已有的其他文件不属于安装体积。
+    $sizeKiB = [long][Math]::Ceiling(($files | Measure-Object Length -Sum).Sum / 1KB)
     $prefix = $image.Length + 1
     $commands = @(
-        $entries | Where-Object { !$_.PSIsContainer } | ForEach-Object {
+        $files | ForEach-Object {
             'Delete "$INSTDIR\' + $_.FullName.Substring($prefix).Replace('$', '$$') + '"'
         }
         $entries | Where-Object PSIsContainer | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
@@ -57,7 +60,7 @@ try {
     $installer = Join-Path $PSScriptRoot "build/installer/TXTDesign-$Version-Setup-win-x64.exe"
     if (Test-Path -LiteralPath $installer) { Remove-Item -LiteralPath $installer -Force }
     Invoke-Native $Nsis @('/V3', '/INPUTCHARSET', 'UTF8', "/DAPP_VERSION=$Version",
-        "/DAPP_DIR=$image", "/DOUTPUT_EXE=$installer", "/DLICENSE_FILE=$license", "/DUNINSTALL_FILES=$uninstall", 'installer.nsi')
+        "/DAPP_DIR=$image", "/DAPP_SIZE_KIB=$sizeKiB", "/DOUTPUT_EXE=$installer", "/DLICENSE_FILE=$license", "/DUNINSTALL_FILES=$uninstall", 'installer.nsi')
     if ($LASTEXITCODE -ne 0) { throw 'NSIS 安装器打包失败' }
     if (!(Test-Path -LiteralPath $installer) -or (Get-Item -LiteralPath $installer).Length -eq 0) {
         throw 'Windows 安装器未生成'

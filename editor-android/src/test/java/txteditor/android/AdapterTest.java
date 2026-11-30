@@ -46,6 +46,9 @@ public final class AdapterTest {
         model.load("A😀B"); model.setSelection(3, 3);
         TextEdits.commit(model, "A\uD83DB", 2, 2); // Some keyboards delete only the low surrogate.
         equal("AB", model.getText()); equal(1, model.getSelectionStart()); model.undo(); equal("A😀B", model.getText()); equal(3, model.getSelectionStart());
+        model.load("A😀B");
+        TextEdits.commit(model, "A\uDE00B", 2, 2);
+        equal("AB", model.getText()); equal(1, model.getSelectionStart());
         model.load("😀😀"); TextEdits.commit(model, "😁😀", 2, 2); equal("😁😀", model.getText());
         model.undo(); equal("😀😀", model.getText());
         model.load("hello 世界\n"); model.setSelection(6, 8);
@@ -120,7 +123,7 @@ public final class AdapterTest {
                 "MARKDOWN", 1);
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DraftFormat.write(new DataOutputStream(bytes), snapshot, "content://example/doc/1", "stored-fingerprint");
-        DraftFormat.Decoded read = DraftFormat.read(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+        DraftFormat.Decoded read = DraftFormat.read(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())), bytes.size());
         equal("stored-fingerprint", read.fingerprint);
         equal(snapshot.text, read.snapshot.text); equal(snapshot.savedText, read.snapshot.savedText);
         equal("content://example/doc/1", read.uri); equal(snapshot.fileName, read.snapshot.fileName);
@@ -134,18 +137,40 @@ public final class AdapterTest {
         writeString(old, "旧😀"); writeString(old, "旧"); writeString(old, "content://old/doc");
         writeString(old, "旧.md"); writeString(old, ""); writeString(old, "");
         old.writeInt(1); old.writeInt(2); old.writeInt(3); old.writeBoolean(false);
-        DraftFormat.Decoded restored = DraftFormat.read(new DataInputStream(new ByteArrayInputStream(legacy.toByteArray())));
+        DraftFormat.Decoded restored = DraftFormat.read(new DataInputStream(new ByteArrayInputStream(legacy.toByteArray())), legacy.size());
         equal("", restored.fingerprint);
         equal("旧😀", restored.snapshot.text); equal("旧.md", restored.snapshot.fileName);
         equal(1, restored.snapshot.selectionStart); equal(2, restored.snapshot.selectionEnd); equal(3, restored.snapshot.scroll);
         equal("PLAIN", restored.snapshot.language); equal(0, restored.snapshot.viewMode);
+        byte[] oldFields = legacy.toByteArray();
+        oldFields[3] = 2;
+        ByteArrayOutputStream v2Bytes = new ByteArrayOutputStream();
+        v2Bytes.write(oldFields);
+        DataOutputStream v2 = new DataOutputStream(v2Bytes);
+        writeString(v2, "MARKDOWN"); v2.writeInt(1);
+        DraftFormat.Decoded v2Draft = DraftFormat.read(new DataInputStream(
+                new ByteArrayInputStream(v2Bytes.toByteArray())), v2Bytes.size());
+        equal("", v2Draft.fingerprint);
+        equal("旧😀", v2Draft.snapshot.text);
+        equal("content://old/doc", v2Draft.uri);
+        equal("MARKDOWN", v2Draft.snapshot.language); equal(1, v2Draft.snapshot.viewMode);
         // 未知视图模式按源码处理，脏值不会让界面进入预览。
         SessionSnapshot odd = new SessionSnapshot("x", "x", "x.md", 0, 0, 0, "", "", false, "MARKDOWN", 7);
         ByteArrayOutputStream oddBytes = new ByteArrayOutputStream();
         DraftFormat.write(new DataOutputStream(oddBytes), odd, "");
-        equal(0, DraftFormat.read(new DataInputStream(new ByteArrayInputStream(oddBytes.toByteArray()))).snapshot.viewMode);
-        try { DraftFormat.read(new DataInputStream(new ByteArrayInputStream(new byte[]{0, 0, 0, 3}))); throw new AssertionError(); }
+        equal(0, DraftFormat.read(new DataInputStream(new ByteArrayInputStream(oddBytes.toByteArray())), oddBytes.size()).snapshot.viewMode);
+        try { DraftFormat.read(new DataInputStream(new ByteArrayInputStream(new byte[]{0, 0, 0, 3})), 4); throw new AssertionError(); }
         catch (IOException expected) { checks++; }
+        for (int length : new int[] {-1, 1, Integer.MAX_VALUE}) {
+            ByteArrayOutputStream invalidDraft = new ByteArrayOutputStream();
+            DataOutputStream badField = new DataOutputStream(invalidDraft);
+            badField.writeInt(3);
+            badField.writeInt(length);
+            try {
+                DraftFormat.read(new DataInputStream(new ByteArrayInputStream(invalidDraft.toByteArray())), invalidDraft.size());
+                throw new AssertionError("应拒绝无效字段长度：" + length);
+            } catch (IOException expected) { equal("草稿字段长度无效", expected.getMessage()); }
+        }
         File largeDraft = File.createTempFile("large-draft", ".bin");
         try {
             int length = 32 * 1024 * 1024 + 1;
@@ -156,7 +181,7 @@ public final class AdapterTest {
                 DraftFormat.write(out, large, "");
             }
             try (DataInputStream in = new DataInputStream(new java.io.FileInputStream(largeDraft))) {
-                equal(large.text, DraftFormat.read(in).snapshot.text);
+                equal(large.text, DraftFormat.read(in, largeDraft.length()).snapshot.text);
             }
         } finally { java.nio.file.Files.deleteIfExists(largeDraft.toPath()); }
         // A4：最近打开按时间倒序、同一 URI 去重、超出上限丢最旧的，损坏文件当空列表。
@@ -185,6 +210,43 @@ public final class AdapterTest {
             try (java.io.FileOutputStream out = new java.io.FileOutputStream(recent)) { out.write(new byte[]{0, 0, 0, 9}); }
             equal(0, RecentFiles.read(recent).size());
         } finally { recent.delete(); }
+        // A5：平台文本干净时 committedText 必须复用同一引用（省掉全文复制），脏文本才重写一次。
+        String clean = "中文😀\n abc";
+        equal(true, TextEdits.plain(clean));
+        checks++;
+        if (TextEdits.committedText(clean) != clean) throw new AssertionError("干净文本被多复制了一次");
+        equal(false, TextEdits.plain("a\r\nb"));
+        equal("a\nb", TextEdits.committedText("a\r\nb"));
+        equal(false, TextEdits.plain("A\uD83DB"));
+        equal(false, TextEdits.plain("\uDE00A"));
+        equal("AB", TextEdits.committedText("A\uD83DB"));
+        equal("", TextEdits.committedText(""));
+        // A6：已贴色窗口随编辑平移，规则与 SPAN_EXCLUSIVE_EXCLUSIVE 的 span 平移一致。
+        int[] window = TextEdits.shiftRange(100, 200, 0, 0, 1);
+        equal(101, window[0]); equal(201, window[1]);
+        window = TextEdits.shiftRange(100, 200, 200, 200, 201); // 紧贴窗口末尾插入不扩张
+        equal(100, window[0]); equal(200, window[1]);
+        window = TextEdits.shiftRange(100, 200, 150, 150, 151);
+        equal(100, window[0]); equal(201, window[1]);
+        window = TextEdits.shiftRange(100, 200, 90, 110, 90);   // 删除跨越窗口起点
+        equal(90, window[0]); equal(180, window[1]);
+        window = TextEdits.shiftRange(100, 200, 50, 260, 50);   // 整窗被删空
+        equal(50, window[0]); equal(50, window[1]);
+        window = TextEdits.shiftRange(0, 100, 0, 0, 5);        // 头部插入：整窗右移
+        equal(5, window[0]); equal(105, window[1]);
+        // 内存快照版与文件版行为一致：菜单改的是同一份列表，写盘由调用方决定。
+        List<RecentFiles.Entry> memory = new java.util.ArrayList<RecentFiles.Entry>();
+        RecentFiles.add(memory, "content://mem/1", "一.md");
+        RecentFiles.add(memory, "content://mem/2", "二.md");
+        equal("content://mem/2", memory.get(0).uri);
+        equal(false, RecentFiles.remember(memory, "content://mem/2", 0, 0));
+        equal(true, RecentFiles.remember(memory, "content://mem/2", 9, 88));
+        equal(9, memory.get(0).caret); equal(88, memory.get(0).top);
+        RecentFiles.add(memory, "content://mem/1", "一.md");
+        equal("content://mem/1", memory.get(0).uri);
+        equal(0, memory.get(0).caret);
+        equal(9, memory.get(1).caret); equal(88, memory.get(1).top);
+        equal(2, memory.size());
         System.out.println("AdapterTest passed: " + checks + " checks (seed 1949)");
     }
 }

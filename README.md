@@ -11,14 +11,14 @@
 | 文件 | 用途 |
 | --- | --- |
 | `TXTDesign-android.apk` | Android 8.0 及以上，下载后允许当前来源安装应用 |
-| `TXTDesign-1.8.0-Setup-win-x64.exe` | Windows 10/11 x64 简体中文安装向导，自带 Temurin Java 21，按当前用户安装 |
+| `TXTDesign-1.9.0-Setup-win-x64.exe` | Windows 10/11 x64 简体中文安装向导，自带 Temurin Java 21，按当前用户安装 |
 | `txteditor-windows.jar` | 已安装桌面 Java 8+ 的用户可运行 `java -jar txteditor-windows.jar` |
 | `SHA256SUMS.txt` | 发布附件的 SHA-256 校验值 |
 | `Source code (zip / tar.gz)` | 对应版本的源码和 README，由 GitHub 自动提供 |
 
 从旧版 Windows 安装器迁移时，先关闭应用，再在系统「已安装的应用」中卸载旧版并安装新版。两种安装方式使用同一份用户会话数据。
 
-安卓包使用演示用调试签名，Windows 安装器未做商业代码签名。首次安装时系统可能要求确认来源。Android 的 `versionName` 为 1.8.0，仓库发布版本为 v1.8.0。
+安卓包使用演示用调试签名，Windows 安装器未做商业代码签名。首次安装时系统可能要求确认来源。
 
 本地安卓签名证书不会上传 GitHub；自动构建会生成临时调试证书，跨次构建可能无法直接覆盖安装。遇到签名冲突时先将文档保存到应用外；卸载会删除应用私有草稿。
 
@@ -45,11 +45,11 @@
 editor-core/       共享 Java 8 核心、随机对照测试及基准
 editor-android/    Android 应用、Gradle Wrapper、适配与设备测试
 editor-windows/    Swing + FlatLaf 应用、测试、构建与安装器脚本
-docs/              原始课程教学大纲与项目策划书
+docs/              项目设计、发布说明和原始课程材料
 .github/workflows/ GitHub 构建、测试及版本发布
 ```
 
-安卓通过源码目录引用共享核心，Windows 构建也编译同一份源码。测试、演示文本、第三方依赖许可及原始课程材料均保留。构建缓存、本机 SDK 配置、签名密钥和安装包不纳入源码版本管理。
+安卓通过源码目录引用共享核心，Windows 构建也编译同一份源码。构建缓存、测试日志、本机 SDK 配置、签名密钥和安装包不纳入源码版本管理。
 
 ## 从源码构建
 
@@ -76,8 +76,8 @@ powershell -ExecutionPolicy Bypass -File .\editor-android\build.ps1 -Test
 Windows 安装器需要可再分发的 **Temurin JDK 21 x64** 和 **NSIS 3.13**。将 JDK `bin` 加入 `PATH` 后运行：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\editor-windows\package.ps1 -Version 1.8.0
-# 输出：editor-windows/build/installer/TXTDesign-1.8.0-Setup-win-x64.exe
+powershell -ExecutionPolicy Bypass -File .\editor-windows\package.ps1 -Version 1.9.0
+# 输出：editor-windows/build/installer/TXTDesign-1.9.0-Setup-win-x64.exe
 ```
 
 使用 JDK 自带的 [jpackage](https://docs.oracle.com/en/java/javase/21/jpackage/packaging-tool-user-guide.pdf) 生成应用镜像，再用 [NSIS](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/) 生成安装向导。捆绑运行时的许可说明保留在安装目录 `runtime/legal/`。
@@ -86,11 +86,11 @@ powershell -ExecutionPolicy Bypass -File .\editor-windows\package.ps1 -Version 1
 
 推送 `main`、向 `main` 提交 PR，或手动运行 [Actions](https://github.com/mikubob/TXTDesign/actions/workflows/build.yml)，会构建安卓包和 Windows 安装器，执行核心、桌面和安卓适配检查及 Android Lint。产物可在对应运行的 `TXTDesign-packages` Artifact 下载。
 
-发布新版本时，先更新安卓 `build.gradle` 中的 `versionCode` / `versionName`，再推送三段式版本标签：
+发布新版本时，先更新安卓 `build.gradle` 中的 `versionCode` 和 `versionName`，再推送与 `versionName` 一致的三段式标签：
 
 ```powershell
-git tag v1.8.0
-git push origin v1.8.0
+git tag v1.9.0
+git push origin v1.9.0
 ```
 
 标签构建成功后，工作流自动创建 GitHub Release，附上 APK、EXE、JAR 和校验清单；GitHub 同时提供对应标签的源码归档。自动发布使用仓库内置 `GITHUB_TOKEN`，无需在源码中放访问令牌。

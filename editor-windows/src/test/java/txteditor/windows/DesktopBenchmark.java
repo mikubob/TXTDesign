@@ -8,6 +8,9 @@ import java.util.Locale;
 /** EDT edit/search time includes status, layout and immediate paint; excludes event-queue wait. */
 public final class DesktopBenchmark {
     public static void main(String[] args) throws Exception {
+        // 基准跑起来会写草稿与最近文件，必须指向临时目录，否则会覆盖本机真实的用户会话
+        Path data = Files.createTempDirectory("txteditor-benchmark-data-");
+        System.setProperty("txteditor.data", data.toString());
         final EditorWindow[] holder = new EditorWindow[1];
         SwingUtilities.invokeAndWait(() -> { EditorTheme.install(false); holder[0] = new EditorWindow(); holder[0].setVisible(true); });
         EditorWindow window = holder[0];
@@ -53,6 +56,8 @@ public final class DesktopBenchmark {
         } finally {
             SwingUtilities.invokeAndWait(window::dispose);
             Files.deleteIfExists(target); Files.delete(directory);
+            try (DirectoryStream<Path> files = Files.newDirectoryStream(data)) { for (Path path : files) Files.deleteIfExists(path); }
+            Files.delete(data);
         }
     }
 }

@@ -5,14 +5,17 @@ import txteditor.core.TextKeys;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.ReadableByteChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 
 final class SafeFiles {
     interface Mover { void move(Path from, Path to, boolean atomic) throws IOException; }
+    interface ChannelOpener { ReadableByteChannel open(Path path) throws IOException; }
 
     /** 文件内容、本次是否只拿到了开头一段，以及打开时的文件大小。 */
     static final class Loaded {
@@ -32,20 +35,24 @@ final class SafeFiles {
     /**
      * 打开文件。超过 limit 的大文件只读取开头 limit 字节用于只读展示——
      * 整份读入会让几百 MB 的文件直接把堆撑爆，而只读视图本来也改不回去。
+     * 先按 cap+1 字节读，读满就说明超限：不 pre-stat，文件在这期间变大也不会整份进内存。
      */
     static Loaded readForDisplay(Path path, long limit) throws IOException {
-        long size = Files.size(path);
-        if (size <= limit) return new Loaded(TextCodec.decodeUtf8(Files.readAllBytes(path)), false, size);
+        return readForDisplay(path, limit, source -> FileChannel.open(source, StandardOpenOption.READ));
+    }
+
+    static Loaded readForDisplay(Path path, long limit, ChannelOpener open) throws IOException {
         int cap = (int) Math.min(limit, Integer.MAX_VALUE - 8);
-        byte[] head = new byte[cap];
-        int filled = 0;
-        try (FileChannel input = FileChannel.open(path, StandardOpenOption.READ)) {
+        byte[] head = new byte[cap + 1];
+        int filled;
+        try (ReadableByteChannel input = open.open(path)) {
             ByteBuffer buffer = ByteBuffer.wrap(head);
             // FileChannel 允许返回 0，按 0 继续循环会空转
             while (buffer.hasRemaining()) { if (input.read(buffer) <= 0) break; }
             filled = buffer.position();
         }
-        return new Loaded(TextCodec.decodeUtf8(cutAfterCharBoundary(head, filled)), true, size);
+        if (filled <= cap) return new Loaded(TextCodec.decodeUtf8(Arrays.copyOf(head, filled)), false, filled);
+        return new Loaded(TextCodec.decodeUtf8(cutAfterCharBoundary(head, cap)), true, Files.size(path));
     }
 
     /** 截断点可能落在多字节序列中间，退回到最后一个完整字符，免得被当成非法 UTF-8 拒绝。 */
@@ -67,13 +74,19 @@ final class SafeFiles {
         byte[] bytes = TextCodec.encodeUtf8(text);
         Path target = path.toAbsolutePath();
         Path temp = Files.createTempFile(target.getParent(), ".txteditor-", ".pending");
-        Path backup = null;
         try {
             try (FileChannel output = FileChannel.open(temp, StandardOpenOption.WRITE)) {
                 ByteBuffer buffer = ByteBuffer.wrap(bytes);
                 while (buffer.hasRemaining()) output.write(buffer);
                 output.force(true);
             }
+        } catch (IOException failure) {
+            try { Files.deleteIfExists(temp); }
+            catch (IOException cleanupFailed) { failure.addSuppressed(cleanupFailed); }
+            throw failure;
+        }
+        Path backup = null;
+        try {
             try {
                 mover.move(temp, target, true);
             } catch (AtomicMoveNotSupportedException unsupported) {

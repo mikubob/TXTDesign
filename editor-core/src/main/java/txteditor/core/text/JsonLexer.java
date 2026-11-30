@@ -33,16 +33,28 @@ final class JsonLexer implements Lexer {
             if (Character.isLetter(c)) {
                 int close = i + 1;
                 while (close < end && Character.isLetter(text.charAt(close))) close++;
-                String word = text.subSequence(i, close).toString();
-                out.add(i, close, "true".equals(word) || "false".equals(word) || "null".equals(word)
-                        ? TokenType.LITERAL : TokenType.IDENTIFIER);
+                out.add(i, close, literal(text, i, close) ? TokenType.LITERAL : TokenType.IDENTIFIER);
                 i = close;
                 continue;
             }
-            out.add(i, i + 1, TokenType.OPERATOR);
-            i++;
+            out.add(i, i + CStyleLexer.step(text, i, end), TokenType.OPERATOR);
+            i += CStyleLexer.step(text, i, end);
         }
         return 0;
+    }
+
+    /** 按字符比对 true/false/null，不为每个字面量建临时 String。 */
+    private static boolean literal(CharSequence text, int start, int end) {
+        switch (end - start) {
+            case 4: return same(text, start, "true") || same(text, start, "null");
+            case 5: return same(text, start, "false");
+            default: return false;
+        }
+    }
+
+    private static boolean same(CharSequence text, int start, String word) {
+        for (int i = 0; i < word.length(); i++) if (text.charAt(start + i) != word.charAt(i)) return false;
+        return true;
     }
 
     private static int stringEnd(CharSequence text, int from, int end) {

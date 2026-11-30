@@ -8,6 +8,8 @@ $ErrorActionPreference = 'Stop'
 $project = $PSScriptRoot
 if (!$Sdk) { $Sdk = $env:ANDROID_SDK_ROOT }
 if (!$Sdk) { $Sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
+if (!(Test-Path -LiteralPath $Sdk -PathType Container)) { throw "Android SDK 目录不存在：$Sdk" }
+$Sdk = (Resolve-Path -LiteralPath $Sdk).Path
 if (!$env:JAVA_HOME) { throw '请将 JAVA_HOME 指向 JDK 17 或 21，参见 README.md。' }
 function Run([string]$command, [string[]]$arguments) {
     # javac / gradle 把 "-source 8 已过时" 这类警告写到 stderr，Stop 模式会把它当致命错误；真实失败靠退出码判断。
@@ -30,7 +32,7 @@ $tasks = @('assembleRelease', '--console=plain')
 if ($Test) { $tasks += @('adapterCheck', 'lintDebug') }
 Run "$project\gradlew.bat" (@('-p', $project) + $tasks)
 $apk = @(Get-ChildItem -LiteralPath "$project\build\outputs\apk\release" -Filter '*.apk')
-if ($apk.Count -ne 1) { throw '未找到唯一的调试 APK。' }
+if ($apk.Count -ne 1) { throw '未找到唯一的 APK。' }
 Copy-Item -LiteralPath $apk[0].FullName -Destination "$project\build\txteditor-android.apk" -Force
 Remove-Item -LiteralPath "$project\build\txteditor-android.apk.idsig" -ErrorAction SilentlyContinue
 Run "$Sdk\build-tools\36.0.0\apksigner.bat" @('verify', '--verbose', '--print-certs', "$project\build\txteditor-android.apk")

@@ -1,4 +1,44 @@
-# Windows 现代界面改造验证记录
+# Windows 验证记录
+
+## v1.9.0 发布复验（2026-12-01）
+
+- `editor-core/build.ps1`、`editor-windows/build.ps1 -GuiTest` 通过。CoreTest 48,585 项，TextTest 8,045 项，DesktopTest 301 项，125% 和 150% GuiTest 各 821 项。
+- `editor-windows/package.ps1 -Version 1.9.0` 在 Temurin JDK 21 和 NSIS 3.13 下通过，本地生成 `build/installer/TXTDesign-1.9.0-Setup-win-x64.exe`。真人输入法和安装向导页面未复验。
+
+## P3 工程与测试覆盖（2026-12-01）
+
+- `powershell -ExecutionPolicy Bypass -File .\editor-core\build.ps1` 通过，CoreTest 48,585 项、TextTest 8,045 项。新增全部替换的 UTF-8 上限及事务语义、带反引号的围栏、带制表符的反缩进，以及 C++、JSON、XML 增量对照。
+- `java -cp 'editor-core/build/classes;editor-core/build/test-classes' txteditor.core.Benchmark` 执行 30 次。1 MB Java 全量词法中位数 27.569 ms，最大值 40.244 ms，预算 < 60 ms。1 MB Markdown 块解析中位数 11.733 ms，最大值 17.011 ms，预算 < 120 ms。
+- `powershell -ExecutionPolicy Bypass -File .\editor-windows\build.ps1 -GuiTest` 通过，DesktopTest 301 项、125% GuiTest 821 项。从 Windows 模块运行 `java -ea '-Dflatlaf.uiScale=1.5' -cp 'build/classes;build/test-classes;build/core-classes;libs/flatlaf-3.7.2.jar' txteditor.windows.GuiTest`，150% 同样通过 821 项，日志仍出现 JDK `WInputMethod.openCandidateWindow` 的候选窗异常。新增或核销合成 IME 提交后高亮快照同步、两行块折叠、读到一半文件跨限，以及超 16 MiB 时保存动作保留原文件和未保存文本。
+- 将 `run.cmd` 复制到没有 JAR 的临时目录执行，显示中文提示并返回 1。`git ls-files --eol` 核对了清单列出的六个文件。
+- 本地解析 CI YAML 并执行版本步骤，普通分支、PR 引用和 `v1.8.0` 输出 `1.8.0`，`v1.8.1` 与 `vv1.8.0` 均被拒绝。核对 Gradle 缓存配置和安装器精确文件名。GitHub runner 缓存命中、制品上传及发布未实跑。
+- `powershell -ExecutionPolicy Bypass -File .\editor-windows\package.ps1 -Version 1.8.0` 使用 Temurin JDK 21、NSIS 3.13 通过，生成 `build/installer/TXTDesign-1.8.0-Setup-win-x64.exe`，18,454,252 字节。NSIS 报既有的版本资源 `LegalCopyright` 警告。正式产物 `/S` 对运行中同名测试进程对应的目标返回 2，目标 EXE 哈希保持一致。另用相同脚本和应用镜像构建隔离测试包，替换注册表键和快捷方式目录后实测结束同名测试进程后即可覆盖，`Publisher=mikubob`、`EstimatedSize=77082` KiB。卸载清除注册表项、快捷方式和应用文件，保留安装目录内预置的其他文件。未走正式安装向导的交互页面，也未复测真人输入法。
+
+## P2 一致性、生命周期与无障碍回归（2026-12-01）
+
+- `powershell -ExecutionPolicy Bypass -File .\editor-core\build.ps1` 通过，CoreTest 48,562 项，TextTest 4,443 项。新增链接协议、图片替代文本、空行内标记、语言识别与 Locale 数字校验。
+- `powershell -ExecutionPolicy Bypass -File .\editor-windows\build.ps1 -GuiTest` 通过，DesktopTest 295 项，GuiTest 在默认 125% 下通过 816 项。
+- 从 Windows 模块执行 `java -ea '-Dflatlaf.uiScale=1.5' -cp 'build/classes;build/test-classes;build/core-classes;libs/flatlaf-3.7.2.jar' txteditor.windows.GuiTest`，150% 下通过 816 项。新增小键盘缩放、主题切换时缩放比例稳定、纯文本和只读菜单状态断言。
+- 自动化覆盖 Swing 交互和布局。真人输入法、读屏软件及注册表读取超时未实测。
+
+## P1 性能与流畅度批次回归（2026-11-30）
+
+对应 [docs/项目优化审查清单.md](../docs/项目优化审查清单.md) §二（2.1–2.2）。
+
+- `powershell -ExecutionPolicy Bypass -File .\editor-core\build.ps1` 通过。CoreTest **48,562** 项、TextTest **4,414** 项。新增断言：`TextCodec.normalize` 在干净文本上返回同一引用（零分配）、`GapBuffer.subSequence` 跨间隙分段拷贝、代理项计数与保存点缓存使 `isModified`/`getCodePointCount` 为 O(1)、`replaceAll` 只重建首末匹配之间区间、`TokenSink` 扩容后 `start/end` 与 `type` 仍对齐、`SyntaxHighlighter.paintVisible` 超长行只扫到可视末尾。
+- `java -cp build\classes;build\test-classes txteditor.core.Benchmark` 实测（30 次取中位数）：`1048582,java_1mb_full_lex,30,16.297,23.901`、`1048590,markdown_1mb_parse,30,4.935,9.675`，即 **1 MB Java 全量词法 16.3 ms**（预算 < 60 ms）、**1 MB Markdown 块解析 4.9 ms**（预算 < 120 ms）；同批次早前一次运行为 15.5 ms / 6.5 ms，两次都在预算内。
+- `powershell -ExecutionPolicy Bypass -File .\editor-windows\build.ps1 -GuiTest` 通过。DesktopTest **295** 项，GuiTest 默认 125% 通过 **824** 项（`scale=1.25`）。
+- 本轮非平凡逻辑都配了"去掉修复就会失败"的检查：`callbackTests()` 断言光标移动不触发 `changed`、80 ms 内两次插入经 `merge` 后 `painter.reloads()` 仍为 0（回退成每次改语言/每键重扫就会 > 0）；`previewBudgetTests()` 断言 30 万字符文档走后台建稿、短文档同步生效。
+- 未执行：150% 复跑、真人输入法、实体机。`reg.exe` 主题跟随路径在沙箱下被拦截，GuiTest 该分支未覆盖，断言不受影响。
+
+## P0 优化批次回归（2026-11-30）
+
+对应 [docs/项目优化审查清单.md](../docs/项目优化审查清单.md) §一（1.1–1.6）。
+
+- `powershell -ExecutionPolicy Bypass -File .\editor-core\build.ps1` 通过。CoreTest 48,520 项、TextTest 3,802 项，新增代理项 token 边界、`S_CHAR` 移除后的撇号、C++ `"""`、XML 跨行属性、4+ 字符分割线、单行反引号串、`- [x](url)`、`a | b\n---`、`> > nested` 与制表符用例。
+- `powershell -ExecutionPolicy Bypass -File .\editor-windows\build.ps1 -GuiTest` 通过。DesktopTest 284 项，GuiTest 默认 125% 通过 824 项。
+- 本轮修复覆盖：IME 提交后高亮快照喂增量（DesktopTest 断言可失败验证）、保存前 16 MiB 校验、`SafeFiles.readForDisplay` 一次 `FileChannel` 读 `cap + 1` 字节、草稿落盘移出 EDT 且退出不再写后即删、保存失败“另存为”透传后续动作、拖放先 `dropComplete` 再 `leave`、两行代码块折叠不再误藏闭括号、`DesktopBenchmark` 改用临时 `txteditor.data`。
+- `GuiTest` 日志仍出现 JDK 侧 `WInputMethod.openCandidateWindow` 的 `NullPointerException: peer`（窗口销毁时候选窗打开），断言全部通过，非本项目代码路径。真人输入法、150% 复跑与性能预算本轮未复测。
 
 ## 双端编辑与定位功能的本地回归（2026-11-25）
 
@@ -6,154 +46,6 @@
 - `powershell -ExecutionPolicy Bypass -File .\editor-windows\build.ps1 -GuiTest` 通过。DesktopTest 283 项，GuiTest 默认 125% 通过 791 项。用 `-Dflatlaf.uiScale=1.5` 复跑 GuiTest 同样通过 791 项。
 - GUI 覆盖全部替换和撤销、重开恢复光标、行号开关、括号标记、折叠展开前后的布局与历史、分屏双向滚动和预览定位。150% 运行仍出现 JDK `WInputMethod.openCandidateWindow` 的候选窗异常，GUI 断言均通过。真人输入法和性能预算未复测。
 
-## v1.7.0 回归（2026-11-25）
+## 历史验证
 
-- `powershell -ExecutionPolicy Bypass -File .\editor-core\build.ps1` 通过。CoreTest 48,494 项，TextTest 3,693 项。包含向前查找回绕、重叠计数、末尾空行、预览降级及长行代理项边界。
-- `powershell -ExecutionPolicy Bypass -File .\editor-windows\build.ps1 -GuiTest` 通过。DesktopTest 283 项，GuiTest 在默认 125% 和指定 150% 缩放下各通过 755 项，覆盖保存失败后在弹窗内直接另存。125% 运行的 AWT 候选窗口抛出 `WInputMethod.openCandidateWindow` 空指针，回归断言仍全部通过。
-- `powershell -ExecutionPolicy Bypass -File .\editor-windows\package.ps1 -Version 1.7.0` 生成 NSIS 安装程序。隔离目录安装后，核对 JAR、运行时和快捷方式，原生启动器打开编辑器窗口。卸载清除安装文件和快捷方式，保留安装目录中的额外测试文件。
-- Windows 真人中文候选输入及跨显示器缩放未复验。
-
-
-日期：2026-10-28。环境：Windows 11 amd64，JDK 21.0.9+7-LTS-338。最终源码以 `--release 8` 编译；本次仅写入 `editor-windows/`，共享核心源码、安卓和根目录文档只读。
-
-## 最终构建与回归
-
-执行 `powershell -ExecutionPolicy Bypass -File build.ps1`，随后分别用 `-Dflatlaf.uiScale=1` 和 `-Dflatlaf.uiScale=1.5` 执行同一 `GuiTest`。以下为最终版本实际结果；默认比例的早期检查日志不用于代替最终两组回归。
-
-| 检查 | 结果 | 实际覆盖 / 证据 |
-| --- | --- | --- |
-| CoreTest | PASS，48,448 项 | 编译同一共享源码并执行既有算法、随机对照、历史及 Unicode 回归；`build/build-test-results.txt` |
-| DesktopTest | PASS，41 项 | DocumentFilter、选区边界、表情删除、合成组合输入、UTF-8、原子移动回退与失败恢复；同一构建日志 |
-| GuiTest，100% 用户比例 | PASS，585 项 | 明暗切换、文档 / 选区 / 历史保留、Ctrl+F/H/F3 等快捷键映射、关闭回正文焦点、面板收起释放空间、缩放上下限 / 重置 / Ctrl+滚轮、剪切复制粘贴与全选、撤销重做、中文与表情字体回退、保存 / 打开 / 取消离开 / 保存后新建、非法 UTF-8 保护；`build/ui-test-100-results.txt` |
-| GuiTest，150% 用户比例 | PASS，585 项 | 同一交互回归及普通 / 最小窗口组件边界、按钮提示 / 无障碍名、主要文字对比度；`build/ui-test-150-results.txt` |
-| 独立最终 JAR 启动 | PASS | 将单个 JAR 复制到 `build/standalone smoke/独立编辑器.jar`，无同目录第三方库；实际 `java -jar` 创建“未命名 — 文本编辑器”窗口，正常关闭 exit=0、stderr 为空；`build/jar-smoke-results.txt` |
-| 包内容检查 | PASS | 主类、共享核心、FlatLaf 明暗类、Windows 原生库、Apache 许可、第三方说明、多版本资源 / 清单齐全；应用字节码版本 52，没有打入应用测试类；`build/package-verification.txt` |
-| 视觉检查 | 已查看真实组件渲染图 | 浅色 / 深色、普通 / 最小窗口、100% / 150% 共 8 张；主要按钮和提示完整、正文可滚动、蓝色保存按钮清晰 |
-
-构建仅依赖本地固定的 FlatLaf 3.7.2，构建前校验 SHA-256。所有核心字节码、测试字节码及打包临时文件都在本模块 `build/`，不调用或改写 `editor-core/build.ps1`。最终 JAR 为 `build/txteditor-windows.jar`，约 1.00 MiB；准确大小和 SHA-256 见包检查记录。
-
-测试中的键盘入口通过 Swing InputMap / ActionMap 和菜单 Action 驱动；焦点等待使用真实可见窗口，剪贴板使用系统剪贴板，选择器 / 未保存提示为实际 Swing 对话框。**这不是人工键盘或中文输入法验收**。150% 通过 FlatLaf 用户缩放参数设置，也不是在两台真实显示器之间拖动窗口的测试。
-
-## 交互与视觉结果
-
-- 浅色以灰蓝背景 / 白色文档卡片为主，深色以深蓝灰层级为主；统一蓝色强调、按钮、细边框、滚动条、中文字体层级和留白。标准 Swing 输入控件继续承接选区、剪贴板和组合输入。
-- 右上角和视图菜单共用主题 Action；常用工具栏复用文件 / 历史 / 查找 Action。保存按钮保持蓝底白字，空历史时禁用撤销 / 重做；空查询时禁用下一处 / 替换。主要正文、次要文字和蓝底白字按 WCAG 对比度公式检查均 ≥4.5:1。
-- Ctrl+F 展开查找，Ctrl+H 展开替换，Escape / 关闭按钮收起并回正文；保留查询与替换内容。Ctrl+H 在正文局部输入映射中覆盖 Swing 默认别名，避免被当作退格。
-- 缩放 70%–200%，重置无取整偏差；Ctrl+滚轮缩放时消费事件，不额外滚动。缩放和主题切换不创建编辑历史。
-- 初次回归发现既有绑定只吸附模型选区、未回写控件光标，补充一行同步后既有代理项边界测试通过。没有修改共享核心算法、DocumentFilter 提交流程或保存实现。
-- 渲染检查中修复了保存按钮在工具栏中丢失填充、物理字体不能显示表情的问题；使用普通 Swing 按钮容器和 StyleContext 字体回退。100% 最小窗口展开替换时正文空间不足，已将最小尺寸调整为按比例缩放的 760×600；两种比例都检查了正文视口至少保留 100 个逻辑像素高度。
-
-## 预览证据
-
-| 实际 Swing 根组件渲染 | 100% 像素尺寸 | 150% 像素尺寸 |
-| --- | --- | --- |
-| `build/preview-light.png` / `preview-light-150.png` | 1064×771 | 1604×1161 |
-| `build/preview-dark.png` / `preview-dark-150.png` | 1064×771 | 1604×1161 |
-| `build/preview-light-compact.png` / `preview-light-compact-150.png` | 744×591 | 1124×891 |
-| `build/preview-dark-compact.png` / `preview-dark-compact-150.png` | 744×591 | 1124×891 |
-
-这些图由实际可见 Swing 窗口的 `JRootPane.printAll` 渲染，包含真实控件、布局和主题；不是 HTML / 设计稿。最小窗口的正文通过滚动条查看剩余内容。`build/windows-render.png` 是最近一次测试的普通浅色渲染副本。
-
-Robot 桌面截图另存为 `build/windows-screen-attempt.png` 和 `build/windows-screen-attempt-150.png`。本环境两次的非黑采样数均为 **0**，因此不作为系统实拍或输入法证据。没有用组件渲染图冒充桌面截图。
-
-## 本次性能复测
-
-最终窗口使用同一 `DesktopBenchmark`：每规模 / 操作预热 10 次、测量 30 次，原始数据保存到 `build/ui-benchmark-results.csv`。插入包含 EDT 上的一次 1 单元编辑、状态刷新与可见区域即时绘制；KMP 包含核心查询与绘制；文件项只测 UTF-8 编解码 / 安全读写任务，不含选择器、线程调度和全窗口打开布局。
-
-单位 ms，单元格为中位数 / 最大值：
-
-| UTF-16 单元 | 编辑 + 绘制 | KMP + 绘制 | 安全保存 | UTF-8 读取 |
-| --- | --- | --- | --- | --- |
-| 1,000 | 2.616 / 3.568 | 1.347 / 2.035 | 2.663 / 3.100 | 1.123 / 1.687 |
-| 10,000 | 2.159 / 3.607 | 1.162 / 1.815 | 2.568 / 3.837 | 9.234 / 11.737 |
-| 100,000 | 2.837 / 40.164 | 1.405 / 2.007 | 3.431 / 4.467 | 9.883 / 12.271 |
-
-不把分段时延解释为系统键盘、中文输入法或完整打开流程的端到端延迟。升级前的核心和桌面实验另保留在本文历史部分及原来的 CSV。
-
-## 未测项目与运行限制
-
-- 未人工检查 Windows 中文输入法的候选、提交、取消及组合中点保存 / 撤销；目前为合成组合事件回归。
-- 未验证 Java 8 实机、跨显示器 DPI 切换、屏幕阅读器真人体验或物理断电 / 磁盘故障。Java 8 兼容依据为 release 编译检查；实际 Java 21 独立启动通过。
-- 主题选择只在当前会话保留；当前单窗口、单文档、离线范围。正文列数按 UTF-16 单元计数，码点数另行显示。
-- 安卓模块、安卓真机及两端设备端到端序列由安卓任务完成，本次未执行。
-
----
-
-# 升级前历史记录（保留原实测）
-
-以下记录来自同日现代界面改造之前。其界面描述、旧 JAR 内容及旧输出路径不代表当前构建；最终版本以本文上方、当前 README 和 `build/` 最新日志为准。
-
-# 开发测试与性能实测记录
-
-实测日期：2026-10-28。主机：Windows 11 amd64，Java(TM) SE Runtime 21.0.9+7-LTS-338 / HotSpot 64-Bit Server VM，24 个可用处理器；系统报告 Intel64 Family 6 Model 183 Stepping 1 GenuineIntel。完整 CPU 商品名查询被环境拒绝，未据此猜测型号。
-
-源码采用 Java 8 语言/API 范围并以 `--release 8` 编译；javap 验证核心 class major version 为 52。本机没有另外运行 Java 8，兼容性依据为 release 编译检查，不是 Java 8 实机测试。
-
-## 最终自动检查
-
-命令：`powershell -ExecutionPolicy Bypass -File editor-windows/build.ps1 -GuiTest`（在项目根目录）。
-
-| 检查 | 最终实际结果 | 覆盖 |
-| --- | --- | --- |
-| CoreTest | PASS，48,448 次断言检查 | 12,000 步固定种子随机编辑/StringBuilder 对照、6,000 组 KMP/String.indexOf 对照、间隙不变量、历史与 Unicode 边界 |
-| DesktopTest | PASS，41 次断言检查 | DocumentFilter、选区吸附、表情整对删除、合成组合输入提交、UTF-8 以及安全替换失败恢复 |
-| GuiTest | PASS，15 次断言检查 | 可见窗口、菜单、剪贴板、Swing 删除动作、查找替换、文件选择器、保存重开、取消离开、保存后新建、错误提示 |
-| JAR | 已生成；java -jar 已实际启动 | 包含共享核心和 Main-Class，无外部 JAR |
-| 核心依赖扫描 | 源码无 Swing/Android/Path/URI 引用 | 模型、编码、算法仅使用 Java 基础 API |
-| 布局 | 已检查组件渲染图 | 中文、表情、编辑区、查找栏和状态栏可读 |
-
-早期构建遇到 PowerShell 对未加引号的 `-Djava.awt.headless=true` 拆分，已用引号修正后重跑通过。首次 Robot 系统级退格没有进入预期编辑流程；文本仍是完整表情，没有损坏。改为调用 Swing 的正式退格 Action 后通过。原生系统截图为黑屏，因此最终 `build/windows-render.png` 是窗口组件渲染图，不能作为系统实拍截图或真人键盘证据。
-
-| 策划书编号 | 实际输入与预期 | 状态 |
-| --- | --- | --- |
-| T01 | 空文本 1 行、空历史返回 false、负范围与倒置范围拒绝 | 自动通过 |
-| T02 | 首/中/尾随机编辑、180 字插入、多次扩容，对照 StringBuilder | 自动通过 |
-| T03 | 跨行范围替换、剪贴板粘贴、撤销恢复文本和选区 | 自动通过 |
-| T04 | 中文😀、单半代理项删除范围扩为整对，孤立代理项拒绝、UTF-8 重开 | 自动通过；真人输入法待测 |
-| T05 | 撤销再新编辑清空 redo，无变化保留 redo，操作前后选区复原 | 自动通过 |
-| T06 | 插入 105 条，只能撤销 100 条，余 5 字，重做恢复 | 自动通过 |
-| T07 | aaaaab/aaaab 重复前缀、空词拒绝、无匹配 -1、末尾回绕 | 自动通过 |
-| T08 | 保存点往返、异步保存快照标记；离开取消不丢内容；保存后再新建 | 自动通过 |
-| T09 | BOM + CRLF/CR 解码为 LF、编码无附加 BOM、非法 UTF-8 拒绝 | 自动通过 |
-| T10 | 强制原子移动不支持，再模拟覆盖中途失败；原文恢复且 pending/backup 均保留；不存在父目录真实保存失败 | 自动通过；未做物理断电/磁盘故障试验 |
-| T11 | 安卓组合输入、旋转、后台重建、URI | 本任务未执行，由安卓任务验收 |
-| T12 | 共享核心与 Swing 行为均有对应测试 | 安卓设备端同序列端到端对比未执行 |
-
-测试生成的临时测试目录会清理。正常保存不保留多余临时文件；失败保留的 `.pending`/`.backup` 由用户确认恢复后自行清理。
-
-## 性能实验
-
-命令：`editor-windows/benchmark.ps1`。每个规模/操作先独立预热 10 次，再测量 30 次；记录中位数（排序后第 15、16 项均值）和最大值。原始记录为 `../editor-core/benchmark-results.csv` 与本目录 `benchmark-results.csv`。同一运行中的结果受 JVM 编译、系统调度及缓存影响，较大规模偶尔更快不代表复杂度变好。
-
-核心输入规模为 1,000 / 10,000 / 100,000 个 UTF-16 单元，内容由 `abc中\n` 重复构成。连续输入是末尾插入 200 次；随机修改是固定种子 100 个位置各替换 1 单元；粘贴一次为 10,000 单元；KMP 为无匹配模式一次。下表单位 ms，每格为“中位数 / 最大值”，不计每次加载初始文本。
-
-| 单元数 | 末尾插入200次 | 随机替换100次 | 粘贴10000单元 | KMP无匹配 |
-| --- | --- | --- | --- | --- |
-| 1,000 | 0.115500 / 0.328100 | 0.055250 / 0.080800 | 0.161250 / 0.306100 | 0.110600 / 0.173600 |
-| 10,000 | 0.068200 / 0.098500 | 0.039400 / 0.117300 | 0.027400 / 0.281800 | 0.241900 / 0.323000 |
-| 100,000 | 0.138700 / 0.290500 | 0.167800 / 0.377500 | 0.062750 / 0.252600 | 0.239900 / 0.506800 |
-
-桌面实验中插入是在 EDT 中执行一次 1 单元插入（含模型同步、状态刷新和可见区域立即绘制）；查找为 KMP 加可见区域绘制。二者不含 OS 按键、输入法与事件队列等待；文件实验是工作任务内容本身的 UTF-8 安全保存或完整读取解码，不含选择器/提示/工作线程调度，也不含打开后的整页布局。不是端到端用户感知延迟。
-
-| 单元数 | 界面插入1单元与绘制 | KMP与绘制 | UTF-8安全保存 | UTF-8读取解码 |
-| --- | --- | --- | --- | --- |
-| 1,000 | 4.253650 / 6.280600 | 3.484950 / 5.486200 | 3.596300 / 4.438500 | 1.922650 / 2.452100 |
-| 10,000 | 5.341050 / 7.442700 | 2.385250 / 3.603100 | 2.965150 / 3.531900 | 9.618100 / 18.917500 |
-| 100,000 | 4.751950 / 35.932700 | 2.669800 / 3.852700 | 3.161550 / 10.109800 | 9.578400 / 11.191400 |
-
-本机这组测量均低于策划书提出的 100 ms / 1 s 目标，但不能以这些分段数据声称全部端到端交互已满足目标。核心基准与桌面基准工作量不同，不能逐格相减作为 UI 开销。最终边界吸附与最小窗口宽度修订后重跑了全部正确性测试；上表保留先前同日原始实验，不以未重复测量的数据替换结果。
-
-## 验收机仍需人工执行
-
-1. 从 JAR 启动，打开 sample.txt；实际键盘输入中文候选、提交和取消，连续输入、跨行选区、剪切粘贴后检查光标位置。
-2. 在中文输入法组合期间点保存、撤销、新建、查找；确认组合提交合理，一次提交能整体撤销，未出现重复拼音或丢字。
-3. 用真实按键 Ctrl+Z/Y/F/H、F3、Backspace/Delete 删除表情；检查显示比例 100%/150% 下菜单、查找栏和状态栏。
-4. 新文档保存时取消选择器；已有文件另存为时取消覆盖；新建/打开/关闭分别选择取消。文件内容和修改标记应保留。
-5. 在真实权限受限目录或锁定文件上保存，记录错误与恢复路径，再另存到正常目录核对内容；不要用唯一重要文件做失败演示。
-6. 安卓任务在真机上用同一操作序列对照文本、选区和历史。本任务没有安卓 SDK/真机验收结论。
-
-## v1.3 高亮与 Markdown 预览回归（2026-10-29）
-
-- CoreTest 48,482 项、TextTest 3,679 项（含 3,600 步随机编辑的增量 == 全量逐 token 对照）、DesktopTest 115 项、GuiTest 633 项（`-Dflatlaf.uiScale=1.25`）全部 PASS。
-- 真实窗口截图：[build/preview-java.png](build/preview-java.png) 显示 Java 高亮与状态栏 `Java | UTF-8/LF`；[build/preview-markdown-dark.png](build/preview-markdown-dark.png) 为深色块级预览，右上角有「返回源码」。
-- `build.ps1` / `package.ps1` 改为「外部程序只看退出码」，修掉 Windows PowerShell 5.1 把 javac 的「源 8 已过时」警告升级成致命错误、导致本地构建与打包直接中断的问题；打包不再依赖删除依赖清单，改由 `jar cfm -m` 覆盖。
+更早版本的测试环境、完整结果和截图说明见 [v1.8.0 发布时的验证记录](https://github.com/mikubob/TXTDesign/blob/v1.8.0/editor-windows/TEST-REPORT.md)。

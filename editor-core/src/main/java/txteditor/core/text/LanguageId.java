@@ -72,8 +72,20 @@ public enum LanguageId {
         if (head != null) {
             String start = head.length() > 64 ? head.substring(0, 64) : head;
             String trimmed = start.trim();
-            if (trimmed.startsWith("<?xml") || trimmed.startsWith("<!DOCTYPE")) return XML;
-            if (trimmed.startsWith("{") || trimmed.startsWith("[")) return JSON;
+            if (trimmed.startsWith("<?xml") || trimmed.regionMatches(true, 0, "<!doctype", 0, 9)) return XML;
+            if (trimmed.length() > 1) {
+                char open = trimmed.charAt(0);
+                int next = 1;
+                while (next < trimmed.length() && Character.isWhitespace(trimmed.charAt(next))) next++;
+                if (next < trimmed.length()) {
+                    char value = trimmed.charAt(next);
+                    if (open == '{' && (value == '"' || value == '}')) return JSON;
+                    if (open == '[' && (value == ']' || value == '"' || value == '{' || value == '['
+                            || value == '-' || (value >= '0' && value <= '9')
+                            || trimmed.startsWith("true", next) || trimmed.startsWith("false", next)
+                            || trimmed.startsWith("null", next))) return JSON;
+                }
+            }
         }
         return PLAIN;
     }

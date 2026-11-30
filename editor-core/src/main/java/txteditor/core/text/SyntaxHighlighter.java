@@ -60,7 +60,7 @@ public final class SyntaxHighlighter {
         paintVisible(fromLine, toLine, 0, text.length(), out);
     }
 
-    /** 长行仍扫描以延续词法状态，只保留与可视区相交的 token。 */
+    /** 长行只扫到可视区末尾，不为了不可见的尾部把整行扫完。 */
     public void paintVisible(int fromLine, int toLine, int visibleStart, int visibleEnd, TokenSink out) {
         out.clear();
         if (count == 0) return;
@@ -70,9 +70,15 @@ public final class SyntaxHighlighter {
         byte state = states[from];
         for (int line = from; line <= to; line++) {
             int lineStart = lines.start(line), lineEnd = lines.end(line);
-            if (lineEnd - lineStart > LONG_LINE) out.clip(start, end);
-            else out.clip(0, Integer.MAX_VALUE);
-            state = lexer.lexLine(text, lineStart, lineEnd, state, out);
+            if (lineEnd - lineStart > LONG_LINE) {
+                int stop = Math.max(lineStart, Math.min(lineEnd, end));
+                out.clip(start, end);
+                lexer.lexLine(text, lineStart, stop, state, out);
+                if (stop < lineEnd) break; // 可视区在这一行结束，后面的行不会有可见 token
+            } else {
+                out.clip(0, Integer.MAX_VALUE);
+                state = lexer.lexLine(text, lineStart, lineEnd, state, out);
+            }
         }
         out.clip(0, Integer.MAX_VALUE);
     }

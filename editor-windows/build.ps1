@@ -30,6 +30,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw '共享核心测试编译失败' }
     Invoke-Native 'java' @('-ea', '-cp', 'build/core-classes;build/core-test-classes', 'txteditor.core.CoreTest')
     if ($LASTEXITCODE -ne 0) { throw '共享核心测试失败' }
+    Invoke-Native 'java' @('-ea', '-cp', 'build/core-classes;build/core-test-classes', 'txteditor.core.TextTest')
+    if ($LASTEXITCODE -ne 0) { throw '高亮与 Markdown 测试失败' }
     $mainSources = @(Get-ChildItem src/main/java -Recurse -Filter *.java | ForEach-Object FullName)
     Invoke-Native 'javac' (@('--release', '8', '-encoding', 'UTF-8', '-cp', "build/core-classes;$flatlaf", '-d', 'build/classes') + $mainSources)
     if ($LASTEXITCODE -ne 0) { throw '桌面端编译失败' }

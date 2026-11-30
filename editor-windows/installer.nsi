@@ -51,6 +51,21 @@ Function .onInit
 FunctionEnd
 
 Section "TXTDesign"
+    ${If} ${FileExists} "$INSTDIR\TXTDesign.exe"
+        nsExec::ExecToStack /TIMEOUT=5000 '"$SYSDIR\tasklist.exe" /FI "IMAGENAME eq TXTDesign.exe" /FO CSV /NH'
+        Pop $0
+        Pop $1
+        ${If} $0 != "0"
+            MessageBox MB_ICONSTOP "无法确认 TXTDesign 是否已关闭。请重试安装。" /SD IDOK
+            Abort
+        ${EndIf}
+        ; 匹配 CSV 的首列，避免依赖系统语言的「没有匹配任务」提示。
+        StrCpy $1 $1 15
+        ${If} $1 == '$\"TXTDesign.exe$\"'
+            MessageBox MB_ICONSTOP "请先保存文档并关闭 TXTDesign，再重新运行安装程序。" /SD IDOK
+            Abort
+        ${EndIf}
+    ${EndIf}
     SetOutPath "$INSTDIR"
     File /r "${APP_DIR}\*.*"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -58,6 +73,8 @@ Section "TXTDesign"
     CreateShortcut "$DESKTOP\TXTDesign 简文本.lnk" "$INSTDIR\TXTDesign.exe"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "TXTDesign 简文本"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${APP_VERSION}"
+    WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "mikubob"
+    WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" ${APP_SIZE_KIB}
     WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\TXTDesign.exe"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'

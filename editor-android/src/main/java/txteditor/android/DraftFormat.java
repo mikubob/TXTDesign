@@ -36,30 +36,52 @@ final class DraftFormat {
         writeString(out, fingerprint);
     }
 
-    static Decoded read(DataInputStream in) throws IOException {
+    static Decoded read(DataInputStream in, long byteLength) throws IOException {
+        Reader fields = new Reader(in, byteLength);
+        fields.consume(Integer.BYTES);
         int version = in.readInt();
         if (version < 1 || version > VERSION) throw new IOException("草稿版本不支持");
-        String text = readString(in); String saved = readString(in); String uri = readString(in);
-        String name = readString(in); String pattern = readString(in); String replacement = readString(in);
+        String text = fields.readString(); String saved = fields.readString(); String uri = fields.readString();
+        String name = fields.readString(); String pattern = fields.readString(); String replacement = fields.readString();
+        fields.consume(3 * Integer.BYTES + 1);
         int start = in.readInt(); int end = in.readInt(); int scroll = in.readInt(); boolean search = in.readBoolean();
         String language = "PLAIN";
         int viewMode = 0;
         if (version >= 2) {
-            language = readString(in);
+            language = fields.readString();
+            fields.consume(Integer.BYTES);
             viewMode = in.readInt() == 1 ? 1 : 0;
         }
         return new Decoded(new SessionSnapshot(text, saved, name, start, end, scroll, pattern, replacement, search,
-                language, viewMode), uri, version >= 3 ? readString(in) : "");
+                language, viewMode), uri, version >= 3 ? fields.readString() : "");
     }
 
     private static void writeString(DataOutputStream out, String value) throws IOException {
         byte[] bytes = TextCodec.encodeUtf8(value); out.writeInt(bytes.length); out.write(bytes);
     }
 
-    private static String readString(DataInputStream in) throws IOException {
-        int length = in.readInt();
-        // 输入来自本地文件或测试字节数组，剩余字节数就是字段可读上限。
-        if (length < 0 || length > in.available()) throw new IOException("草稿字段长度无效");
-        byte[] bytes = new byte[length]; in.readFully(bytes); return TextCodec.decodeUtf8(bytes);
+    /** 按已打开文件的实际字节数检查长度；草稿允许保留超过保存上限的编辑内容。 */
+    private static final class Reader {
+        private final DataInputStream in;
+        private long remaining;
+
+        Reader(DataInputStream in, long byteLength) {
+            this.in = in;
+            remaining = byteLength;
+        }
+
+        void consume(int length) throws IOException {
+            if (length < 0 || length > remaining) throw new IOException("草稿字段长度无效");
+            remaining -= length;
+        }
+
+        String readString() throws IOException {
+            consume(Integer.BYTES);
+            int length = in.readInt();
+            consume(length);
+            byte[] bytes = new byte[length];
+            in.readFully(bytes);
+            return TextCodec.decodeUtf8(bytes);
+        }
     }
 }

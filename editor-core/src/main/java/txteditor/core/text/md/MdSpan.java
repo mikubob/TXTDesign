@@ -8,8 +8,14 @@ public final class MdSpan {
     public final int start;
     public final int end;
     public final boolean marker;
+    public final String linkTarget;
 
     public MdSpan(byte type, int start, int end, boolean marker) {
+        this(type, start, end, marker, null);
+    }
+
+    MdSpan(byte type, int start, int end, boolean marker, String linkTarget) {
+        this.linkTarget = linkTarget;
         this.type = type;
         this.start = start;
         this.end = end;

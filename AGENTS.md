@@ -61,14 +61,14 @@ TXTDesign 是离线、中文界面、严格 UTF-8 的纯文本编辑器，两个
 | 文本 > 2 MiB | 关闭自动高亮与预览，状态栏说明 |
 | 单行 > 100 K 字符 | 只渲染可视区间 |
 | Markdown 节点 > 200 K | 截断 AST，预览降级为纯文本 |
-| 容器/行内嵌套 > 32 | 不再深入，按字面处理 |
+| Markdown 引用或列表缩进 > 32 层 | 按字面处理。行内扫描不递归，只配对最外层标记 |
 | 1 MB Java 全量词法 | 桌面 < 60 ms、中端安卓 < 150 ms |
 | 按键到重绘 | 桌面 < 16 ms、安卓 < 32 ms |
 | 1 MB Markdown 块解析 | 桌面 < 120 ms、安卓 < 300 ms |
 
 - 防抖参数（高亮 80 ms、预览约 200 ms、草稿 700 ms）是有意为之，不要改成每次按键全量重扫。
 - Markdown 预览不执行内嵌 HTML，不加载远程图片，链接只放行 `http`、`https`、`mailto`；`file:`、`javascript:`、`data:` 按普通文本显示。安卓跳转前先 `resolveActivity` 判空。
-- 复杂度要如实描述：`getText()` 是 O(N) 快照，按键、统计、高亮都带 O(N) 成本，不得把整次按键说成 O(1)。
+- 复杂度要如实描述：`getText()` 创建 O(N) 快照，字符数和行数查询是 O(1)。按键仍可能触发文本快照、行索引维护和词法重扫，不得把整次按键说成 O(1)。
 
 ## 6. 代码风格
 
@@ -110,7 +110,7 @@ TXTDesign 是离线、中文界面、严格 UTF-8 的纯文本编辑器，两个
 | Android 代码 | `powershell -ExecutionPolicy Bypass -File .\editor-android\build.ps1 -Test`（编译 + `adapterCheck` + `lintDebug` + 签名校验） |
 | Android 设备行为（SAF、输入法、旋转、草稿、强杀恢复） | `.\editor-android\device-test.ps1 -Serial emulator-5554`；只对模拟器或专用测试机执行 |
 | 界面截图 / 预览图 | `.\editor-android\preview.ps1 -Serial emulator-5554`（仅模拟器，会改演示草稿与显示设置） |
-| 安装器 | `.\editor-windows\package.ps1 -Version X.Y.Z`，需 JDK 21 与 WiX 3.14.1 在 PATH |
+| 安装器 | `.\editor-windows\package.ps1 -Version X.Y.Z`，需 JDK 21 与 NSIS 3.13（可用 `-Nsis` 指定编译器位置） |
 | 纯文档 | 只核对内容、链接、路径与实现一致，不启动应用、不跑无关测试 |
 
 - 测试是带 `-ea` 的 `main` 程序，靠断言和退出码判定，没有 JUnit。新增非平凡逻辑（分支、循环、解析、编码、历史、文件通路）必须补一个能失败的小检查；随机对照测试使用固定种子，失败可复现。
@@ -123,7 +123,7 @@ TXTDesign 是离线、中文界面、严格 UTF-8 的纯文本编辑器，两个
 
 - `README.md` 面向使用者：功能、安装、升级、从源码构建。内部设计、审查、验收细节放各模块 `TEST-REPORT.md` / `DESIGN.md`，不要把验收记录堆到 README 底部。
 - 行为变化同步对应文档：模块 README 的操作说明、`TEST-REPORT.md` 的实测数字、`docs/多语言高亮与Markdown渲染设计.md` 的阈值和实现偏差（附录 D）。文档里不写未验证的结论。
-- 版本发布：先改 `editor-android/build.gradle` 的 `versionCode` / `versionName`，再打三段式标签 `vX.Y.Z` 并推送；工作流据标签推导安装器版本并创建 Release。不手工上传产物替换自动构建结果。
+- 版本发布：先改 `editor-android/build.gradle` 的 `versionCode` / `versionName`，再打三段式标签 `vX.Y.Z` 并推送；工作流从 `versionName` 取得安装器版本，校验标签一致后创建 Release。不手工上传产物替换自动构建结果。
 - 发布说明只写本次真实新增与修复，不把上一版功能包装成新功能；签名、包体、体积、校验值等表述必须有实际证据。
 - 新增第三方代码或资源必须同时更新 `editor-windows/THIRD-PARTY-NOTICES.md`（或对应模块的声明）和 `libs/README.md` 的 SHA-256；构建脚本里的校验值同步改。
 

@@ -85,6 +85,7 @@ public final class GuiTest {
             String before = edt(() -> window.model.getText());
             invokeMenu("文件", "打开…"); choose(invalid); clickAnyError();
             edt(() -> { eq(before, window.model.getText()); check(!window.model.isModified()); return null; });
+            oversizedSave(saved);
             saveFailure(directory);
             invokeMenu("文件", "打开…"); choose(Paths.get("sample.txt").toAbsolutePath());
             waitFor(() -> edt(() -> window.getTitle().startsWith("sample.txt") && window.area.isEditable()));
@@ -107,6 +108,30 @@ public final class GuiTest {
         }
     }
 
+    private static void oversizedSave(Path saved) throws Exception {
+        String original = SafeFiles.read(saved);
+        char[] chars = new char[txteditor.core.TextCodec.FILE_LIMIT_BYTES / 3 + 1];
+        java.util.Arrays.fill(chars, '中');
+        String oversized = new String(chars);
+        // 保存动作读取模型快照，跳过大段落的 Swing 布局，避免把布局耗时算入文件校验。
+        edt(() -> { window.model.replace(0, window.model.length(), oversized); return null; });
+        invokeMenu("文件", "保存");
+        waitFor(() -> edt(() -> findShowing(JOptionPane.class) != null));
+        edt(() -> {
+            eq(txteditor.core.TextKeys.TOO_LARGE_TO_SAVE, findShowing(JOptionPane.class).getMessage());
+            return null;
+        });
+        clickAnyError();
+        eq(original, SafeFiles.read(saved));
+        edt(() -> {
+            check(window.model.isModified());
+            eq(oversized, window.model.getText());
+            check(window.model.undo());
+            window.binding.refresh();
+            return null;
+        });
+    }
+
     private static void saveFailure(Path directory) throws Exception {
         Path folder = Files.createDirectory(directory.resolve("missing-after-open"));
         Path original = folder.resolve("original.txt");
@@ -120,6 +145,21 @@ public final class GuiTest {
         choose(recovered);
         waitFor(() -> Files.exists(recovered) && edt(() -> !window.model.isModified()));
         eq("edit original", SafeFiles.read(recovered));
+
+        // 保存失败后选「另存为」成功，原本挂起的新建动作必须继续执行，不能被吞掉
+        Path broken = Files.createDirectory(directory.resolve("missing-before-new"));
+        Path gone = broken.resolve("gone.txt");
+        SafeFiles.write(gone, "旧文");
+        invokeMenu("文件", "打开…"); choose(gone);
+        waitFor(() -> edt(() -> window.area.isEditable() && window.model.getText().equals("旧文")));
+        Files.delete(gone); Files.delete(broken);
+        edt(() -> { window.area.setCaretPosition(0); window.area.replaceSelection("改动 "); return null; });
+        invokeMenu("文件", "新建", "纯文本（.txt）"); clickDialog("保存");
+        clickDialog("另存为");
+        Path resumed = directory.resolve("resumed.txt");
+        choose(resumed);
+        waitFor(() -> edt(() -> window.model.getText().isEmpty() && !window.model.isModified()));
+        eq("改动 旧文", SafeFiles.read(resumed));
     }
 
     private static void modernInteractions() throws Exception {
@@ -128,6 +168,9 @@ public final class GuiTest {
             check(window.area.getFont().canDisplay(0x4e2d)); check(window.area.getFont().canDisplay(0x1f600));
             check(!window.searchPanel.isVisible());
             check(!menu("编辑", "撤销").isEnabled()); check(!menu("编辑", "重做").isEnabled());
+            check(!menu("编辑", txteditor.core.TextKeys.INSERT_TASK).isEnabled());
+            check(!menu("视图", txteditor.core.TextKeys.OUTLINE).isEnabled());
+            check(!menu("视图", txteditor.core.TextKeys.TOGGLE_FOLD).isEnabled());
             JMenu recent = (JMenu) menu("文件", "最近文件");
             check(recent.getItemCount() == 1); check(!recent.getItem(0).isEnabled()); // 缺失文件置灰
             check(((JMenu) menu("文件", "新建")).getItemCount() == txteditor.core.text.LanguageId.values().length);
@@ -156,6 +199,13 @@ public final class GuiTest {
             float font = window.area.getFont().getSize2D(); key("control EQUALS");
             check(window.area.getFont().getSize2D() > font); key("control 0");
             eq(font, window.area.getFont().getSize2D());
+            key("control ADD");
+            check(window.area.getFont().getSize2D() > font);
+            key("control SUBTRACT");
+            eq(font, window.area.getFont().getSize2D());
+            key("control ADD"); key("control NUMPAD0");
+            eq(font, window.area.getFont().getSize2D());
+            float scale = UIScale.getUserScaleFactor();
             JScrollPane scroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, window.area);
             java.awt.event.MouseWheelEvent wheel = new java.awt.event.MouseWheelEvent(scroll,
                     java.awt.event.MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), java.awt.event.InputEvent.CTRL_DOWN_MASK,
@@ -175,6 +225,7 @@ public final class GuiTest {
             eq(start, window.area.getSelectionStart()); eq(end, window.area.getSelectionEnd()); check(window.model.canUndo());
             check(button(window, "主题：深色").getAccessibleContext().getAccessibleName().equals("主题：深色"));
             checkContrast(); menu("视图", "浅色").doClick(); check(!FlatLaf.isLafDark()); checkContrast();
+            eq(scale, UIScale.getUserScaleFactor());
             menu("编辑", "撤销").doClick(); eq("", SyntaxPainter.text(window.area));
             window.model.load(""); window.binding.refresh(); return null;
         });
@@ -428,7 +479,13 @@ public final class GuiTest {
             // 另存为选回原文件必须被挡住：内存里只有开头 16 MiB，写回去等于删掉其余内容
             invokeMenu("文件", "另存为…"); choose(large); clickAnyError();
             eq(body.toString(), SafeFiles.read(large));
-            edt(() -> { check(window.readOnly); check(!window.area.isEditable()); return null; });
+            edt(() -> {
+                check(window.readOnly); check(!window.area.isEditable());
+                check(!menu("编辑", "剪切").isEnabled());
+                check(!menu("编辑", "粘贴").isEnabled());
+                check(menu("编辑", "复制").isEnabled());
+                return null;
+            });
             eq(body.toString(), SafeFiles.read(large));         // 打开后原文件未被改写
         } finally {
             if (previous == null) System.clearProperty("txteditor.largeFileLimit");
@@ -458,7 +515,9 @@ public final class GuiTest {
             checkLayout(window.getContentPane()); return null;
         });
         render("preview-dark" + scale + ".png");
-        edt(() -> { window.setSize(window.getMinimumSize()); window.validate(); checkLayout(window.getContentPane()); return null; });
+        edt(() -> { window.setSize(window.getMinimumSize()); return null; });
+        robot.waitForIdle(); // 先处理缩窗事件，紧凑布局才会收起文件信息行。
+        edt(() -> { window.validate(); checkLayout(window.getContentPane()); return null; });
         render("preview-dark-compact" + scale + ".png");
         edt(() -> { menu("视图", "浅色").doClick(); window.validate(); checkLayout(window.getContentPane()); return null; });
         render("preview-light-compact" + scale + ".png");
@@ -492,7 +551,14 @@ public final class GuiTest {
             }
             if (c instanceof Container) checkLayout((Container) c);
         }
-        check(window.area.getVisibleRect().height >= UIScale.scale(100));
+        if (window.area.getVisibleRect().height < UIScale.scale(100)) {
+            StringBuilder geometry = new StringBuilder();
+            for (Component c = window.area; c != null; c = c.getParent()) {
+                geometry.append(c.getClass().getSimpleName()).append(' ').append(c.getBounds()).append('\n');
+            }
+            throw new AssertionError("编辑区可见高度不足：" + window.area.getVisibleRect() + "\n" + geometry);
+        }
+        checks++;
     }
 
     private static void checkContrast() {

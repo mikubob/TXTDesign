@@ -1,14 +1,19 @@
 package txteditor.core.text;
 
-/** C 风格词法基类：C/C++/Java 只差关键字表，扫描规则共用一套。 */
+/**
+ * C 风格词法基类：关键字表之外，三处语法差异由能力位区分——
+ * Java 有注解与文本块、没有预处理器；C/C++ 反之。
+ */
 class CStyleLexer implements Lexer {
-    static final byte S_CODE = 0, S_COMMENT = 1, S_STRING = 2, S_CHAR = 3, S_TEXT_BLOCK = 4;
+    static final byte S_CODE = 0, S_COMMENT = 1, S_STRING = 2, S_TEXT_BLOCK = 4;
 
     private final KeywordTrie keywords = new KeywordTrie();
-    private final boolean annotations;
+    private final boolean annotations, textBlocks, preprocessor;
 
-    CStyleLexer(boolean annotations) {
+    CStyleLexer(boolean annotations, boolean textBlocks, boolean preprocessor) {
         this.annotations = annotations;
+        this.textBlocks = textBlocks;
+        this.preprocessor = preprocessor;
         define();
     }
 
@@ -34,7 +39,7 @@ class CStyleLexer implements Lexer {
             out.add(start, close + 1, TokenType.STRING);
             i = close + 1;
         } else if (state == S_TEXT_BLOCK) {
-            int close = indexOf(text, start, end, "\"\"\"");
+            int close = textBlockEnd(text, start, end);
             if (close < 0) { out.add(start, end, TokenType.STRING); return S_TEXT_BLOCK; }
             out.add(start, close + 3, TokenType.STRING);
             i = close + 3;
@@ -54,8 +59,8 @@ class CStyleLexer implements Lexer {
                 }
             }
             if (c == '"') {
-                if (i + 2 < end && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
-                    int close = indexOf(text, i + 3, end, "\"\"\"");
+                if (textBlocks && i + 2 < end && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
+                    int close = textBlockEnd(text, i + 3, end);
                     if (close < 0) { out.add(i, end, TokenType.STRING); return S_TEXT_BLOCK; }
                     out.add(i, close + 3, TokenType.STRING);
                     i = close + 3;
@@ -69,12 +74,13 @@ class CStyleLexer implements Lexer {
             }
             if (c == '\'') {
                 int close = quoteEnd(text, i + 1, end, '\'');
-                if (close < 0) { out.add(i, end, TokenType.CHAR); return S_CHAR; }
+                // C/C++ 字符字面量不跨行：未闭合的 ' 多是撇号或生命周期标记，按标点继续扫本行。
+                if (close < 0) { out.add(i, i + 1, TokenType.OPERATOR); i++; continue; }
                 out.add(i, close + 1, TokenType.CHAR);
                 i = close + 1;
                 continue;
             }
-            if (c == '#' && blankBefore(text, start, i)) { out.add(i, end, TokenType.PREPROCESSOR); return S_CODE; }
+            if (preprocessor && c == '#' && blankBefore(text, start, i)) { out.add(i, end, TokenType.PREPROCESSOR); return S_CODE; }
             if (Character.isDigit(c) || (c == '.' && i + 1 < end && Character.isDigit(text.charAt(i + 1)))) {
                 int close = numberEnd(text, i, end);
                 out.add(i, close, TokenType.NUMBER);
@@ -96,14 +102,29 @@ class CStyleLexer implements Lexer {
                 i = close;
                 continue;
             }
-            out.add(i, i + 1, TokenType.OPERATOR);
-            i++;
+            out.add(i, i + step(text, i, end), TokenType.OPERATOR);
+            i += step(text, i, end);
         }
         return S_CODE;
     }
 
     private static boolean identStart(char c) { return c == '_' || c == '$' || Character.isLetter(c); }
     private static boolean identPart(char c) { return identStart(c) || Character.isDigit(c); }
+
+    /** 代理项对必须整体推进：token 边界落在配对中间会切坏表情符号。 */
+    static int step(CharSequence text, int i, int end) {
+        return Character.isHighSurrogate(text.charAt(i)) && i + 1 < end && Character.isLowSurrogate(text.charAt(i + 1)) ? 2 : 1;
+    }
+
+    /** 文本块结束标志；跳过反斜杠转义，避免把被转义的引号当成结束。 */
+    private static int textBlockEnd(CharSequence text, int from, int end) {
+        for (int i = from; i + 2 < end; i++) {
+            char c = text.charAt(i);
+            if (c == '\\') i++;
+            else if (c == '"' && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') return i;
+        }
+        return -1;
+    }
 
     private static boolean blankBefore(CharSequence text, int start, int at) {
         for (int i = start; i < at; i++) {

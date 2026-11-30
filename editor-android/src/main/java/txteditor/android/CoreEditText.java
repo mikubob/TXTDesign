@@ -19,10 +19,11 @@ public final class CoreEditText extends AppCompatEditText {
     private boolean writing, lineNumbers, keepViewport, drawingCaret;
     private int numberWidth;
     private int foldedHead = -1, foldedClose = -1;
-    private float spacingBeforeFold;
     private final HiddenText hiddenText = new HiddenText();
     private final android.text.style.LineHeightSpan hiddenHeight = (text, start, end, oldY, newY, metrics) -> {
-        metrics.top = metrics.ascent = metrics.descent = metrics.bottom = 0;
+        // 只把折叠这一段的行高压成 0，并抵掉这一行自身的行距；不要去改全文字体行距。
+        int spacing = Math.round(getLineSpacingExtra());
+        metrics.top = metrics.ascent = metrics.descent = metrics.bottom = -spacing;
     };
     private final android.graphics.Paint numberPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
@@ -72,14 +73,13 @@ public final class CoreEditText extends AppCompatEditText {
     }
     boolean toggleFold() {
         if (foldedHead > 0) { expandFold(); return true; }
+        if (highlight == null) return false;
         int[] range = highlight.fold(model.getSelectionEnd());
         if (range.length == 0) return false;
+        int start = model.lineStart(range[0] + 2), end = model.lineStart(range[1] + 1);
+        if (start >= end) return false; // 两行代码块没有可隐藏的正文
         foldedHead = range[0] + 1; foldedClose = range[1] + 1;
-        int head = model.lineStart(foldedHead);
-        setSelection(head);
-        int start = model.lineStart(foldedHead + 1), end = model.lineStart(foldedClose);
-        spacingBeforeFold = getLineSpacingExtra();
-        setLineSpacing(0, getLineSpacingMultiplier());
+        setSelection(model.lineStart(foldedHead));
         getText().setSpan(hiddenText, start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         getText().setSpan(hiddenHeight, start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         updateNumberWidth(); requestLayout(); invalidate();
@@ -91,7 +91,6 @@ public final class CoreEditText extends AppCompatEditText {
         foldedHead = foldedClose = -1;
         getText().removeSpan(hiddenText);
         getText().removeSpan(hiddenHeight);
-        setLineSpacing(spacingBeforeFold, getLineSpacingMultiplier());
         updateNumberWidth(); requestLayout(); invalidate();
     }
 
@@ -106,6 +105,9 @@ public final class CoreEditText extends AppCompatEditText {
     }
 
     private int batch, inputDepth, platformBatch;
+    /** 平台文本与核心文本是否逐字一致；只有不可信（含 \r、孤立代理项）时才会为 false。 */
+    private boolean textSynced;
+    private Runnable caretChanged;
     private final Runnable flush = () -> sync(false);
 
     public CoreEditText(Context context, AttributeSet attrs) {
@@ -115,6 +117,7 @@ public final class CoreEditText extends AppCompatEditText {
             public void onTextChanged(CharSequence s, int start, int before, int count) { }
             public void afterTextChanged(Editable s) {
                 if (!writing) {
+                    textSynced = false;
                     if (foldedHead > 0) post(CoreEditText.this::expandFold);
                     removeCallbacks(flush); post(flush);
                 }
@@ -123,6 +126,15 @@ public final class CoreEditText extends AppCompatEditText {
     }
 
     void bind(EditorModel core, java.util.function.Consumer<Boolean> listener) { model = core; changed = listener; render(); }
+
+    void setCaretChanged(Runnable listener) { caretChanged = listener; }
+
+    int statusCaret() { return textSynced ? model.clampOffset(getSelectionEnd()) : model.getSelectionEnd(); }
+
+    @Override protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        removeCallbacks(flush);
+    }
 
     void attachHighlight(HighlightController controller) { highlight = controller; controller.attach(this); }
 
@@ -137,8 +149,10 @@ public final class CoreEditText extends AppCompatEditText {
         }
         setSelection(model.getSelectionStart(), model.getSelectionEnd());
         writing = false;
+        textSynced = true;
         updateNumberWidth();
         if (highlight != null) highlight.onSelection();
+        if (caretChanged != null) caretChanged.run();
         // 整体回写会清掉 span，需要重扫；普通按键走 TextEdits 的三元组增量。
         if (replaced && highlight != null) highlight.reload();
     }
@@ -156,13 +170,18 @@ public final class CoreEditText extends AppCompatEditText {
         if (!finishComposition && isComposing()) return;
         // 一次提交（含 IME 组合结束、长串输入）只产生一条历史，撤销整条还原。
         // shortcut: 每次 sync 独立成事务，连续按键仍是逐条历史；要合并连打需等输入空闲再结束事务。
+        String platform = getText().toString();
         int[] change;
         model.beginTransaction();
-        try { change = TextEdits.commit(model, getText().toString(), getSelectionStart(), getSelectionEnd()); }
+        try { change = TextEdits.commit(model, platform, getSelectionStart(), getSelectionEnd()); }
         finally { model.endTransaction(); }
         if (change != null) updateNumberWidth();
         if (change != null && highlight != null) highlight.onTextChanged(change[0], change[1], change[2]);
-        if (!model.getText().equals(getText().toString())) render();
+        else if (highlight != null) highlight.flushPending();
+        // 平台文本已经是规范形式时核心与视图逐字一致，无需再取一份全文字符串比对；
+        // 只有 \r 或孤立代理项被规范化掉时视图才需要回写成核心文本。
+        if (TextEdits.plain(platform)) textSynced = true;
+        else render();
         if (changed != null) changed.accept(change != null);
     }
 
@@ -176,12 +195,15 @@ public final class CoreEditText extends AppCompatEditText {
         keepViewport = false;
         super.onSelectionChanged(start, end);
         if (model != null && foldedHead > 0 && (hiddenOffset(start) || hiddenOffset(end))) post(this::expandFold);
-        if (model != null && !writing && inputDepth == 0 && batch == 0 && platformBatch == 0 && getText().toString().equals(model.getText())) {
-            String text = model.getText();
-            int a = TextEdits.boundary(text, Math.min(start, end), false);
-            int b = TextEdits.boundary(text, Math.max(start, end), true);
+        // 光标移动是最热的路径：这里不再各取一份全文字符串做 equals（3 次 O(N) 拷贝），
+        // 只信 textSynced 标记；两边文本已逐字一致，因此平台偏移可交给核心的 O(1) 边界判定吸附。
+        if (model != null && !writing && inputDepth == 0 && batch == 0 && platformBatch == 0 && textSynced) {
+            int a = Math.min(start, end), b = Math.max(start, end);
+            while (a > 0 && !model.isBoundary(a)) a--;
+            while (b < model.length() && !model.isBoundary(b)) b++;
             model.setSelection(a, b);
             if (highlight != null) highlight.onSelection();
+            if (caretChanged != null) caretChanged.run();
         }
     }
 

@@ -24,6 +24,8 @@ import java.awt.Rectangle;
 final class SyntaxPainter {
     private static final int PREFETCH = 200;
     static final String LIMITED = "txtdesign.stylingLimited";
+    /** 清样式用的空集：clear 时共用一份，不必每次重建。 */
+    private static final SimpleAttributeSet PLAIN = new SimpleAttributeSet();
 
     private final JTextPane pane;
     private final SyntaxHighlighter highlighter = new SyntaxHighlighter();
@@ -31,13 +33,19 @@ final class SyntaxPainter {
     private final SimpleAttributeSet[] styles = new SimpleAttributeSet[TokenType.COUNT];
     private boolean dark;
     private Object firstBracket, secondBracket;
+    private javax.swing.text.Highlighter.HighlightPainter bracketPainter;
+    private int bracketFirst = -1, bracketSecond = -1;
+    private LanguageId requested = LanguageId.PLAIN;
     private boolean enabled = true;
     private boolean dirty = true;
     private boolean queued;
     private int paintedFrom = -1, paintedTo = -1, priorTop = -1, priorBottom = -1;
+    void dispose() { editTimer.stop(); }
+
     private final javax.swing.Timer editTimer = new javax.swing.Timer(80, event -> paint());
     private int editStart, editOldEnd, editNewEnd;
     private boolean pendingEdit, pendingReload;
+    private int reloads;
 
     SyntaxPainter(JTextPane pane, boolean dark) {
         this.pane = pane;
@@ -46,18 +54,28 @@ final class SyntaxPainter {
         editTimer.setRepeats(false);
     }
 
+    /** 语言只先记下来，真正的换词法器与重扫交给下一次 load/update，免得在即将被替换的旧文本上白扫。 */
     void setLanguage(LanguageId id) {
-        if (id == highlighter.language()) return;
-        highlighter.setLanguage(id);
+        if (id == language()) return;
+        requested = id;
         dirty = true;
         paintedFrom = paintedTo = -1;
         reportLimit();
         schedule();
     }
 
+    private LanguageId language() { return requested; }
+
+    /** 有待落的编辑、整篇重载，或语言换了还没换词法器。 */
+    private boolean stale() { return pendingEdit || pendingReload || requested != highlighter.language(); }
+
     /** 整篇换文本（打开文件、撤销重做、会话恢复）。 */
     void load(String text) {
         editTimer.stop();
+        if (requested != highlighter.language()) {
+            highlighter.load("");
+            highlighter.setLanguage(requested);
+        }
         enabled = !TextCodec.exceedsUtf8Limit(text, TextCodec.STYLING_LIMIT_BYTES);
         highlighter.load(enabled ? text : "");
         pendingEdit = pendingReload = false;
@@ -73,21 +91,33 @@ final class SyntaxPainter {
      * 避免在 DocumentFilter 写锁里复制整篇文本、也避免在编辑事件中再发通知。
      */
     void edited(int start, int oldEnd, int newEnd) {
-        if (!enabled || pendingEdit || pendingReload) pendingReload = true;
-        else {
+        if (!enabled || pendingReload) pendingReload = true;
+        else if (!pendingEdit) {
             pendingEdit = true;
             editStart = start;
             editOldEnd = oldEnd;
             editNewEnd = newEnd;
-        }
+        } else if (!merge(start, oldEnd, newEnd)) pendingReload = true;
         dirty = true;
         editTimer.restart();
+    }
+
+    /**
+     * 80 ms 内的相邻编辑合并成一次增量：后一次落在已合并区间右侧时，只需把旧区间的终点
+     * 顺延到第二次的删除终点、新终点取第二次的插入终点，快照仍是那份旧文本。
+     */
+    private boolean merge(int start, int oldEnd, int newEnd) {
+        if (start < editNewEnd) return false;
+        editOldEnd += oldEnd - editNewEnd;
+        editNewEnd = newEnd;
+        return true;
     }
 
     void applyTheme(boolean nextDark) {
         if (dark == nextDark) return;
         dark = nextDark;
         palette();
+        bracketPainter = null; // 选中色属于主题，配对高亮跟着重建
         dirty = true;
         paintedFrom = paintedTo = -1;
         schedule();
@@ -106,8 +136,9 @@ final class SyntaxPainter {
     private void paint() {
         if (!pane.isDisplayable() || editTimer.isRunning()) return;
         if (composing()) { paintBrackets(new int[0]); return; } // 组合结束后 flushComposition → refresh 会重新排一次
-        if (pendingEdit || pendingReload) applyPending();
-        paintBrackets(enabled ? highlighter.brackets().near(pane.getCaretPosition()) : new int[0]);
+        if (stale()) applyPending();
+        boolean pairs = enabled && language() != LanguageId.PLAIN;
+        paintBrackets(pairs ? highlighter.brackets().near(pane.getCaretPosition()) : new int[0]);
         if (!enabled) return;
         int count = highlighter.lineCount();
         if (count <= 0) { paintedFrom = paintedTo = -1; return; }
@@ -132,27 +163,31 @@ final class SyntaxPainter {
     }
 
     int[] fold(int caret) {
-        switch (highlighter.language()) {
+        switch (language()) {
             case JAVA: case C: case CPP: case JSON: break;
             default: return new int[0];
         }
-        if (pendingEdit || pendingReload) applyPending();
+        if (stale()) applyPending();
         return enabled ? highlighter.brackets().fold(caret) : new int[0];
     }
 
     private void paintBrackets(int[] pair) {
+        if (pair.length == 2 && pair[0] == bracketFirst && pair[1] == bracketSecond) return; // 配对没变就别重贴
         javax.swing.text.Highlighter display = pane.getHighlighter();
         if (firstBracket != null) display.removeHighlight(firstBracket);
         if (secondBracket != null) display.removeHighlight(secondBracket);
         firstBracket = secondBracket = null;
+        bracketFirst = bracketSecond = -1;
         if (pair.length == 0) return;
-        javax.swing.text.Highlighter.HighlightPainter marker =
-                new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(pane.getSelectionColor());
+        if (bracketPainter == null) bracketPainter = new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(pane.getSelectionColor());
         try {
-            firstBracket = display.addHighlight(pair[0], pair[0] + 1, marker);
-            secondBracket = display.addHighlight(pair[1], pair[1] + 1, marker);
+            firstBracket = display.addHighlight(pair[0], pair[0] + 1, bracketPainter);
+            secondBracket = display.addHighlight(pair[1], pair[1] + 1, bracketPainter);
+            bracketFirst = pair[0];
+            bracketSecond = pair[1];
         } catch (javax.swing.text.BadLocationException stale) {
             if (firstBracket != null) display.removeHighlight(firstBracket);
+            firstBracket = secondBracket = null;
         }
     }
 
@@ -166,8 +201,19 @@ final class SyntaxPainter {
         }
     }
 
+    /** 测试用：先把待处理的编辑落到词法快照上，再返回快照文本。包内可见供 DesktopTest 断言。 */
+    String source() {
+        if (stale()) applyPending();
+        return highlighter.text();
+    }
+
     private void applyPending() {
         boolean reload = pendingReload;
+        if (requested != highlighter.language()) {
+            highlighter.load(""); // 旧文本马上要被替换，先清空，省掉一次按新语言的重扫
+            highlighter.setLanguage(requested);
+            reload = true;
+        }
         pendingEdit = pendingReload = false;
         String text = text(pane);
         boolean withinLimit = !TextCodec.exceedsUtf8Limit(text, TextCodec.STYLING_LIMIT_BYTES);
@@ -177,7 +223,8 @@ final class SyntaxPainter {
             reportLimit();
         }
         if (!enabled) return;
-        if (reload) { // 多次编辑合并时偏移不再连续，只能整篇重扫
+        if (reload) { // 多次编辑合并失败时偏移不再连续，只能整篇重扫
+            reloads++;
             highlighter.load(text);
             paintedFrom = paintedTo = -1;
         } else {
@@ -200,22 +247,24 @@ final class SyntaxPainter {
     }
 
     private void reportLimit() {
-        pane.putClientProperty(LIMITED, !enabled && highlighter.language() != LanguageId.PLAIN);
+        pane.putClientProperty(LIMITED, !enabled && language() != LanguageId.PLAIN);
     }
 
     private boolean longLine(int line) { return highlighter.lineEnd(line) - highlighter.lineStart(line) > SyntaxHighlighter.LONG_LINE; }
 
+    /** 测试用：整篇重扫次数，用来确认 80 ms 内的相邻编辑确实走了增量。 */
+    int reloads() { return reloads; }
+
+    /** 一次清一整段连续行区间；超长行只清可视那一段，别为看不见的 10 万字做属性更新。 */
     private void apply(int from, int to, int top, int bottom) {
         StyledDocument document = pane.getStyledDocument();
         int length = document.getLength();
         highlighter.paintVisible(from, to, top, bottom, sink);
-        SimpleAttributeSet plain = new SimpleAttributeSet(); // 空集：清掉上一轮留下的颜色
-        for (int line = from; line <= to; line++) {
-            int start = highlighter.lineStart(line), end = highlighter.lineEnd(line);
-            if (start >= length) break;
-            if (end > length) end = length;
-            if (start < end) document.setCharacterAttributes(start, end - start, plain, true);
-        }
+        int clearStart = Math.max(0, Math.min(highlighter.lineStart(from), length));
+        int clearEnd = Math.min(highlighter.lineEnd(to), length);
+        if (longLine(from)) clearStart = Math.max(clearStart, Math.min(top, clearEnd));
+        if (longLine(to)) clearEnd = Math.max(clearStart, Math.min(bottom, clearEnd));
+        if (clearStart < clearEnd) document.setCharacterAttributes(clearStart, clearEnd - clearStart, PLAIN, true);
         for (int i = 0; i < sink.size(); i++) {
             int start = sink.start(i), end = Math.min(sink.end(i), length);
             SimpleAttributeSet style = styles[sink.type(i)];

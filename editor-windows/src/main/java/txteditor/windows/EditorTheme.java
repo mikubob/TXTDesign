@@ -3,35 +3,39 @@ package txteditor.windows;
 import com.formdev.flatlaf.FlatDarkLaf;
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatLightLaf;
+import com.formdev.flatlaf.util.UIScale;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
-import javax.swing.UIManager;
 
 /** One palette for the window, standard Swing controls and dialogs. */
 final class EditorTheme {
-    /** 读取 Windows 应用主题；读取失败或非 Windows 时回落浅色。 */
-    static boolean systemIsDark() {
+    /** 获取 Windows 应用主题；读取失败时保留调用方当前的主题。 */
+    static Boolean systemIsDark() {
         Process process = null;
         try {
             process = new ProcessBuilder("reg", "query",
                     "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "/v", "AppsUseLightTheme")
                     .redirectErrorStream(true).start();
+            if (!process.waitFor(800, java.util.concurrent.TimeUnit.MILLISECONDS) || process.exitValue() != 0) return null;
             try (BufferedReader output = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
                 for (String line; (line = output.readLine()) != null; ) {
                     int at = line.indexOf("AppsUseLightTheme");
                     if (at >= 0) return line.substring(at).trim().endsWith("0x0");
                 }
             }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
         } catch (IOException unavailable) {
-            return false;
+            return null;
         } finally {
-            if (process != null) process.destroy();
+            if (process != null) process.destroyForcibly();
         }
-        return false;
+        return null;
     }
 
     static void install(boolean dark) {
@@ -68,8 +72,10 @@ final class EditorTheme {
         if (!(dark ? FlatDarkLaf.setup() : FlatLightLaf.setup())) {
             throw new IllegalStateException("无法初始化 FlatLaf 主题");
         }
-        UIManager.put("defaultFont", javax.swing.text.StyleContext.getDefaultStyleContext()
-                .getFont("Microsoft YaHei UI", java.awt.Font.PLAIN, 14));
+        // 每次从逻辑字号计算用户比例，避免切主题时把缩放过的字号再次当作基准。
+        java.awt.Font font = javax.swing.text.StyleContext.getDefaultStyleContext()
+                .getFont("Microsoft YaHei UI", java.awt.Font.PLAIN, 14);
+        javax.swing.UIManager.put("defaultFont", UIScale.applyCustomScaleFactor(new javax.swing.plaf.FontUIResource(font)));
     }
 
     private EditorTheme() { }

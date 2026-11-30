@@ -19,6 +19,11 @@ public final class TextTest {
         lineIndex();
         javaTokens();
         multiLineStates();
+        surrogateTokens();
+        lexerEdges();
+        markdownEdges();
+        tokenSinkGrowth();
+        longLineState();
         incremental();
         markdown();
         markdownLimits();
@@ -39,6 +44,9 @@ public final class TextTest {
         eq(0, syntax.brackets().near(code.indexOf('(')).length);
         syntax.load("([)]");
         eq(0, syntax.brackets().near(1).length);
+        // 字符串 token 里的括号整段跳过，其后的真括号仍要配对
+        syntax.load("{\"}\"}");
+        eq("[0, 4]", java.util.Arrays.toString(syntax.brackets().near(1)));
         MdDocument md = MdParser.parse("# A\n\nBody\n\n### B");
         eq(java.util.Arrays.asList(0, 2), md.headings());
         eq(1, md.blockAt(9));
@@ -62,6 +70,10 @@ public final class TextTest {
         eq(LanguageId.PLAIN, LanguageId.forFileName("readme"));
         eq(LanguageId.PLAIN, LanguageId.forFileName("a."));
         eq(LanguageId.JSON, LanguageId.detect("unknown", null, "  {\"a\":1}"));
+        eq(LanguageId.JSON, LanguageId.detect("unknown", null, "[null, 1]"));
+        eq(LanguageId.PLAIN, LanguageId.detect("unknown", null, "[便签]"));
+        eq(LanguageId.PLAIN, LanguageId.detect("unknown", null, "{普通文本}"));
+        eq(LanguageId.XML, LanguageId.detect("unknown", null, "<!doctype html>"));
         eq(LanguageId.XML, LanguageId.detect("unknown", null, "<?xml version=\"1.0\"?>"));
         eq(LanguageId.MARKDOWN, LanguageId.detect("unknown", "text/markdown", null));
         eq("未命名.md", LanguageId.MARKDOWN.defaultFileName());
@@ -160,9 +172,175 @@ public final class TextTest {
         eq(TokenType.COMMENT, out.type(1));
     }
 
+    /** 代理项对不能被拆成两个 token：任何 token 边界都不能落在低代理项上。 */
+    private static void surrogateTokens() {
+        String text = "a😀b\n1😀2\n😀;\n";
+        for (LanguageId language : LanguageId.values()) {
+            SyntaxHighlighter highlighter = new SyntaxHighlighter();
+            highlighter.setLanguage(language);
+            highlighter.load(text);
+            TokenSink out = new TokenSink();
+            highlighter.paint(0, highlighter.lineCount() - 1, out);
+            for (int i = 0; i < out.size(); i++) {
+                check(!bisects(text, out.start(i)));
+                check(!bisects(text, out.end(i)));
+            }
+        }
+        // Markdown 的 \ 转义同样要跳过整个码点
+        MdDocument escaped = MdParser.parse("\\😀**粗**");
+        eq(1, count(escaped.inline(0), MdSpan.BOLD));
+        for (MdSpan span : escaped.inline(0)) {
+            check(!bisects(escaped.text(), span.start));
+            check(!bisects(escaped.text(), span.end));
+        }
+    }
+
+    private static boolean bisects(String text, int offset) {
+        return offset > 0 && offset < text.length() && Character.isLowSurrogate(text.charAt(offset));
+    }
+
+    /** 语言能力位与行尾状态：C/C++ 无文本块、Java 文本块认转义、未闭合 ' 不吞正文。 */
+    private static void lexerEdges() {
+        SyntaxHighlighter highlighter = new SyntaxHighlighter();
+        TokenSink out = new TokenSink();
+        for (LanguageId language : new LanguageId[] {LanguageId.C, LanguageId.CPP}) {
+            highlighter.setLanguage(language);
+            highlighter.load("\"\"\"x\"\"\"\nint a;\n");
+            highlighter.paint(0, 0, out);
+            eq(3, out.size()); // C/C++ 的 """ 是空串 + "x" + 空串
+            highlighter.paint(1, 1, out);
+            check(has(out, TokenType.TYPE, "int", highlighter.text()));
+        }
+
+        highlighter.setLanguage(LanguageId.JAVA);
+        highlighter.load("\"\"\"\n\\\"\"\"\n\"\"\"\nint a;\n");
+        highlighter.paint(1, 1, out);
+        check(out.size() == 1 && out.type(0) == TokenType.STRING);
+        highlighter.paint(3, 3, out);
+        check(has(out, TokenType.TYPE, "int", highlighter.text()));
+
+        highlighter.setLanguage(LanguageId.C);
+        highlighter.load("'a b c\nint d;\n");
+        highlighter.paint(0, 0, out);
+        check(has(out, TokenType.IDENTIFIER, "b", highlighter.text()));
+
+        highlighter.setLanguage(LanguageId.JAVA);
+        highlighter.load("# x\nint a;\n");
+        highlighter.paint(0, 0, out);
+        check(!has(out, TokenType.PREPROCESSOR, "# x", highlighter.text()));
+
+        highlighter.setLanguage(LanguageId.XML);
+        highlighter.load("<a href=\"x\ny\">t</a>");
+        highlighter.paint(1, 1, out);
+        check(has(out, TokenType.STRING, "y\"", highlighter.text()));
+        highlighter.paint(0, 1, out);
+        check(has(out, TokenType.ATTRIBUTE, "href", highlighter.text()));
+        check(!has(out, TokenType.ATTRIBUTE, "y", highlighter.text()));
+    }
+
+    /** 分割线长度、单行围栏、待办与链接、表格分隔行、嵌套引用、制表符。 */
+    private static void markdownEdges() {
+        SyntaxHighlighter highlighter = new SyntaxHighlighter();
+        highlighter.setLanguage(LanguageId.MARKDOWN);
+        TokenSink out = new TokenSink();
+        highlighter.load("----\n***\n```inline```\n");
+        highlighter.paint(0, 0, out);
+        check(out.size() == 1 && out.type(0) == TokenType.OPERATOR);
+        highlighter.paint(1, 1, out);
+        check(out.size() == 1 && out.type(0) == TokenType.OPERATOR);
+        eq(0, (int) highlighter.stateAt(2));
+
+        MdDocument inlineFence = MdParser.parse("```inline```");
+        eq(MdDocument.PARAGRAPH, inlineFence.type(0));
+        check(count(inlineFence.inline(0), MdSpan.CODE) > 0);
+
+        MdDocument link = MdParser.parse("- [x](https://a.b)");
+        eq(MdDocument.LIST_ITEM, link.type(0));
+        check(!link.checked(0));
+        eq("• ", link.listPrefix(0));
+        eq("https://a.b", link.inline(0)[1].linkTarget);
+        check(MdDocument.isSafeLink("HTTP://example.org"));
+        check(MdDocument.isSafeLink("mailto:editor@example.org"));
+        check(!MdDocument.isSafeLink(null));
+        for (String target : new String[] {"file:/doc", "javascript:alert(1)", "data:text/plain,x", "httpsx://x", "httpſ://x", " https://x"}) {
+            check(!MdDocument.isSafeLink(target));
+            eq(0, MdParser.parse("[文字](" + target + ")").inline(0).length);
+        }
+        MdDocument image = MdParser.parse("![图片😀](https://example.org/x) ![](https://example.org/y) []() ``");
+        eq(0, MdParser.parse("空内容 **** ~~~~").inline(0).length);
+        MdSpan[] imageSpans = image.inline(0);
+        eq(4, imageSpans.length);
+        eq("![", image.text().substring(imageSpans[0].start, imageSpans[0].end));
+        eq("图片😀", image.text().substring(imageSpans[0].end, imageSpans[1].start));
+        for (MdSpan span : imageSpans) check(span.marker && span.end > span.start && span.linkTarget == null);
+        java.util.Locale previous = java.util.Locale.getDefault();
+        try {
+            java.util.Locale.setDefault(new java.util.Locale("ar"));
+            eq("共 12 处匹配", TextKeys.of(TextKeys.MATCH_COUNT, 12));
+        } finally { java.util.Locale.setDefault(previous); }
+
+        MdDocument notTable = MdParser.parse("a | b\n---\n");
+        eq(MdDocument.PARAGRAPH, notTable.type(0));
+        eq(MdDocument.RULE, notTable.type(1));
+
+        MdDocument nested = MdParser.parse("> > nested");
+        eq((byte) 2, nested.quote(0));
+        eq("nested", nested.source(0));
+
+        eq(MdDocument.HEADING, MdParser.parse("#\tTitle").type(0));
+        eq(MdDocument.LIST_ITEM, MdParser.parse("\t- item").type(0));
+
+        // 两行代码块没有可折叠的正文，fold 必须返回空，避免误藏闭括号行
+        highlighter.setLanguage(LanguageId.JAVA);
+        highlighter.load("{\n}");
+        eq(0, highlighter.brackets().fold(1).length);
+    }
+
+    /** 平铺数组扩容后下标不能错位（每 token 2 个 int）。 */
+    private static void tokenSinkGrowth() {
+        TokenSink sink = new TokenSink();
+        for (int i = 0; i < 200; i++) sink.add(i, i + 1, TokenType.NUMBER);
+        eq(200, sink.size());
+        for (int i = 0; i < 200; i++) {
+            eq(i, sink.start(i));
+            eq(i + 1, sink.end(i));
+            eq(TokenType.NUMBER, sink.type(i));
+        }
+        sink.clear();
+        sink.add(0, 100, TokenType.STRING);
+        eq(1, sink.size());
+        eq(0, sink.start(0));
+        eq(100, sink.end(0));
+    }
+
+    /** 超长行仍从行首扫到可视区末尾，可视区内的 token 必须与全量结果一致。 */
+    private static void longLineState() {
+        String longLine = "/*" + new String(new char[120_000]).replace('\0', 'x') + "*/\nint b;\n";
+        SyntaxHighlighter highlighter = new SyntaxHighlighter();
+        highlighter.setLanguage(LanguageId.JAVA);
+        highlighter.load(longLine);
+        int from = 60_000, to = 60_010;
+        TokenSink window = new TokenSink();
+        highlighter.paintVisible(0, 1, from, to, window);
+        eq(1, window.size());
+        eq(TokenType.COMMENT, window.type(0));
+        eq(from, window.start(0));
+        eq(to, window.end(0));
+        TokenSink whole = new TokenSink();
+        highlighter.paint(0, 1, whole);
+        StringBuilder expected = new StringBuilder();
+        for (int i = 0; i < whole.size(); i++) {
+            if (whole.end(i) <= from || whole.start(i) >= to) continue;
+            expected.append(whole.type(i)).append(':').append(Math.max(from, whole.start(i)))
+                    .append('-').append(Math.min(to, whole.end(i))).append(';');
+        }
+        eq(expected.toString(), dump(window));
+    }
+
     private static void incremental() {
         Random random = new Random(20261028L);
-        for (LanguageId language : new LanguageId[] {LanguageId.JAVA, LanguageId.MARKDOWN, LanguageId.C}) {
+        for (LanguageId language : new LanguageId[] {LanguageId.JAVA, LanguageId.MARKDOWN, LanguageId.C, LanguageId.CPP,
+                LanguageId.JSON, LanguageId.XML}) {
             StringBuilder buffer = new StringBuilder(seed(language));
             SyntaxHighlighter highlighter = new SyntaxHighlighter();
             highlighter.setLanguage(language);
@@ -265,12 +443,18 @@ public final class TextTest {
 
         eq(0, MdParser.parse("").count());
         eq(1, MdParser.parse("没有块标记的一段文字").count());
+        // 围栏 info string 只取首个词；没有 info 时语言为空
+        eq("java", MdParser.parse("```java  extra\nint x;\n```\n").language(0));
+        eq(null, MdParser.parse("```\nx\n```\n").language(0));
     }
 
     private static String seed(LanguageId language) {
         if (language == LanguageId.MARKDOWN) {
             return "# 标题\n\n正文 **粗体** 与 `code`。\n\n```java\nint x = 1;\n```\n\n- 甲\n- 乙\n";
         }
+        if (language == LanguageId.CPP) return "namespace qa {\n  auto text = R\"(a\nb)\";\n}\n";
+        if (language == LanguageId.JSON) return "{\n  \"x\": [true, null, -1.5e2],\n  \"y\": \"value\"\n}\n";
+        if (language == LanguageId.XML) return "<a href=\"x\ny\">\n<!-- hi\n -->\n</a>\n";
         return "public class A {\n    int x = 42; // 注释\n    String s = \"hi\";\n"
                 + "    /* 块\n       注释 */\n}\n";
     }
@@ -279,6 +463,8 @@ public final class TextTest {
         String[] pieces = language == LanguageId.MARKDOWN
                 ? new String[] {"a", "\n", "*", "`", "#", ">", "- ", "|", "[x](y)", "```", "中文", " "}
                 : new String[] {"x", "\n", "/*", "*/", "\"", "'", "\\", "#", "@", "1", "_", " ", "中"};
+        if (language == LanguageId.JSON) pieces = new String[] {"\"", "\\", "true", "null", "1e-2", ":", ",", "{", "]", "\n"};
+        if (language == LanguageId.XML) pieces = new String[] {"<", ">", "</", "<!--", "-->", "&amp;", "=", "\"", "'", "\n"};
         return pieces[random.nextInt(pieces.length)];
     }
 
@@ -292,6 +478,10 @@ public final class TextTest {
     private static String dump(SyntaxHighlighter highlighter) {
         TokenSink out = new TokenSink();
         highlighter.paint(0, highlighter.lineCount() - 1, out);
+        return dump(out);
+    }
+
+    private static String dump(TokenSink out) {
         StringBuilder builder = new StringBuilder(out.size() * 8);
         for (int i = 0; i < out.size(); i++) {
             builder.append(out.type(i)).append(':').append(out.start(i)).append('-').append(out.end(i)).append(';');

@@ -14,10 +14,7 @@
     <string name="search">查找</string>
     <string name="search_title">查找与替换</string>
     <string name="close_search">关闭查找面板</string>
-    <string name="pattern">查找词 · 区分大小写</string>
     <string name="replacement">替换为 · 可留空</string>
-    <string name="confirm_overwrite">覆盖原文件</string>
-    <string name="file_conflict">无法确认原文件 %1$s 未被修改。覆盖会替换它的现有内容。</string>
     <string name="find_next">下一处</string>
     <string name="replace_one">替换</string>
     <string name="show_replace">替换文本</string>
@@ -25,18 +22,15 @@
     <string name="editor_hint">从这里，写下你的想法…</string>
     <string name="encoding">UTF-8</string>
     <string name="document_title">%1$s%2$s</string>
-    <string name="document_status">%1$d 字符 · %2$d 行 · %3$s</string>
+    <string name="document_status">%1$d 个码点 · %2$d 行 · 第 %3$d 行第 %4$d 列 · UTF-8 / LF · %5$s</string>
     <string name="file_busy">正在处理文件…</string>
     <string name="saved">已保存</string>
     <string name="unsaved">未保存</string>
     <string name="state_expanded">已展开</string>
     <string name="state_collapsed">已收起</string>
-    <string name="save_incomplete">保存未完成</string>
     <string name="save_as">另存为</string>
-    <string name="continue_editing">继续编辑</string>
     <string name="new_document_item">新建…</string>
     <string name="open_item">打开</string>
-    <string name="recent_files">最近打开</string>
     <string name="close_document">关闭</string>
     <string name="search_panel_open">查找与替换</string>
     <string name="search_panel_close">关闭查找</string>
@@ -44,11 +38,6 @@
     <string name="preview_hide">关闭预览</string>
     <string name="new_document_title">新建文档</string>
     <string name="new_type_item">%1$s（%2$s）</string>
-    <string name="need_pattern">请输入查找词</string>
-    <string name="leave_title">保存更改？</string>
-    <string name="leave_message">%1$s 有未保存的内容</string>
-    <string name="discard">放弃</string>
-    <string name="cancel">取消</string>
     <string name="no_file_picker">系统没有可用的文件选择器</string>
     <string name="draft_read_failed">草稿读取失败，原副本仍保留：%1$s</string>
     <string name="draft_restored">已恢复本地草稿（编辑历史从此处重新记录）</string>
@@ -60,4 +49,5 @@
     <string name="no_output_stream">文档提供者未返回输出流</string>
     <string name="saved_utf8">已保存 UTF-8 文本</string>
     <string name="default_document_name">文档.txt</string>
+    <string name="no_link_handler">没有可打开此链接的应用。</string>
 </resources>

@@ -8,6 +8,8 @@ import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.text.*;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.file.*;
 import java.util.ArrayList;
@@ -18,12 +20,13 @@ public final class DesktopTest {
     private static int checks;
     public static void main(String[] args) throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            try { bindingTests(); groupingTests(); highlightTests(); previewTests(); chooserTests(); }
+            try { bindingTests(); callbackTests(); groupingTests(); highlightTests(); previewTests(); chooserTests(); }
             catch (Exception failure) { throw new RuntimeException(failure); }
         });
         fileTests();
         displayReadTests();
         sessionTests();
+        previewBudgetTests();
         System.out.println("DesktopTest PASS: " + checks + " checks");
     }
 
@@ -31,7 +34,7 @@ public final class DesktopTest {
         EditorModel model = new EditorModel();
         JTextPane area = new JTextPane();
         List<String> errors = new ArrayList<String>();
-        EditorBinding binding = new EditorBinding(area, model, () -> { }, errors::add);
+        EditorBinding binding = new EditorBinding(area, model, () -> { }, () -> { }, errors::add);
         AbstractDocument document = (AbstractDocument) area.getDocument();
         area.replaceSelection("中文😀\r\n尾"); eq("中文😀\n尾", model.getText()); eq(model.getText(), SyntaxPainter.text(area));
         area.select(0, 2); area.replaceSelection("新"); eq("新😀\n尾", model.getText());
@@ -53,7 +56,36 @@ public final class DesktopTest {
         model.load("旧"); binding.refresh(); area.selectAll();
         document.replace(0, 1, "shi", attrs); document.replace(0, 3, "是", null);
         binding.finishInput(); eq("是", model.getText());
+        // IME 正常提交时文档文本不变、模型已换新；词法快照必须一起跟上，否则后续高亮与括号位置错位
+        eq(model.getText(), binding.painter.source());
         model.undo(); eq("旧", model.getText()); check(!model.canUndo());
+
+        model.load("{\n}\n"); binding.refresh();
+        binding.painter.setLanguage(LanguageId.JAVA);
+        eq(0, binding.painter.fold(0).length);
+    }
+
+    /** 光标移动只走 caret 回调，不再当作文本变更（整篇统计、草稿落盘、行号重排）。 */
+    private static void callbackTests() throws Exception {
+        EditorModel model = new EditorModel();
+        JTextPane area = new JTextPane();
+        final int[] textEvents = {0}, caretEvents = {0};
+        EditorBinding binding = new EditorBinding(area, model, () -> textEvents[0]++, () -> caretEvents[0]++, message -> { });
+        area.replaceSelection("abcdef");
+        check(textEvents[0] > 0);
+        int afterTyping = textEvents[0];
+        area.setCaretPosition(3);
+        eq(afterTyping, textEvents[0]);
+        check(caretEvents[0] > 0);
+        // 80 ms 内的相邻编辑要并成一次增量，不能退回整篇重扫
+        SyntaxPainter painter = binding.painter;
+        model.load("int a;\n");
+        binding.refresh();
+        final AbstractDocument text = (AbstractDocument) area.getDocument();
+        text.insertString(7, "x", null);
+        text.insertString(8, "y", null);
+        eq("int a;\nxy", painter.source());
+        eq(0, painter.reloads());
     }
 
     private static void fileTests() throws Exception {
@@ -130,6 +162,29 @@ public final class DesktopTest {
             check(SafeFiles.readForDisplay(large, total - 1).partial);
             eq(full, SafeFiles.readForDisplay(large, total).text);
             eq(16L << 20, EditorStore.limit());
+
+            Path growing = directory.resolve("growing.txt");
+            Files.write(growing, "行".getBytes("UTF-8"));
+            check(!SafeFiles.readForDisplay(growing, 4).partial);
+            byte[] emoji = "😀".getBytes("UTF-8");
+            SafeFiles.Loaded grown = SafeFiles.readForDisplay(growing, 4, path -> new ReadableByteChannel() {
+                private final ReadableByteChannel input = Files.newByteChannel(path);
+                private boolean first = true;
+
+                @Override public int read(ByteBuffer buffer) throws IOException {
+                    int count = input.read(buffer);
+                    if (first) {
+                        first = false;
+                        // 首次读取时尚未超限。下一次读取前追加字符，使截断点落在 UTF-8 序列中。
+                        Files.write(path, emoji, StandardOpenOption.APPEND);
+                    }
+                    return count;
+                }
+                @Override public boolean isOpen() { return input.isOpen(); }
+                @Override public void close() throws IOException { input.close(); }
+            });
+            check(grown.partial); eq(7L, grown.size); eq("行", grown.text);
+            eq("行😀", SafeFiles.readForDisplay(growing, 7).text);
         } finally {
             try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) { for (Path path : files) Files.deleteIfExists(path); }
             Files.delete(directory);
@@ -137,10 +192,9 @@ public final class DesktopTest {
     }
 
     /** 连续提交合并成一条历史；换行断开合并。 */
-    private static void groupingTests() throws Exception {
-        EditorModel model = new EditorModel();
+    private static void groupingTests() throws Exception {        EditorModel model = new EditorModel();
         JTextPane area = new JTextPane();
-        EditorBinding binding = new EditorBinding(area, model, () -> { }, message -> { });
+        EditorBinding binding = new EditorBinding(area, model, () -> { }, () -> { }, message -> { });
         AbstractDocument document = (AbstractDocument) area.getDocument();
         for (String piece : new String[] {"连", "续", "输", "入"}) document.insertString(document.getLength(), piece, null);
         check(model.canUndo());
@@ -254,6 +308,26 @@ public final class DesktopTest {
         }
     }
 
-    static void check(boolean value) { checks++; if (!value) throw new AssertionError("check " + checks); }
-    static void eq(Object expected, Object actual) { checks++; if (!expected.equals(actual)) throw new AssertionError(expected + " != " + actual); }
+    /** 大文档的预览在后台建稿：结果要真的挂上去，且过期请求不能盖掉新文档。 */
+    private static void previewBudgetTests() throws Exception {
+        final MarkdownPreview preview = new MarkdownPreview();
+        StringBuilder source = new StringBuilder();
+        while (source.length() < 300_000) source.append("# 标题\n\n正文 **粗体** 与 `code`。\n\n```java\nint x;\n```\n\n");
+        final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> preview.render(source.toString(), false, ready::countDown));
+        check(ready.await(30, java.util.concurrent.TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> {
+            check(preview.document() != null && preview.document().count() > 100);
+            check(SyntaxPainter.text(preview.pane()).length() > 1000);
+            check(preview.blockAt(0) == 0);
+        });
+        // 跟着换一份短文档：同步路径必须立刻生效
+        SwingUtilities.invokeAndWait(() -> preview.render("# 短\n", true));
+        SwingUtilities.invokeAndWait(() -> {
+            eq(1, preview.document().count());
+            check(SyntaxPainter.text(preview.pane()).contains("短"));
+        });
+    }
+
+    static void check(boolean value) { checks++; if (!value) throw new AssertionError("check " + checks); }    static void eq(Object expected, Object actual) { checks++; if (!expected.equals(actual)) throw new AssertionError(expected + " != " + actual); }
 }

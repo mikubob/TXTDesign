@@ -29,6 +29,8 @@ final class HighlightController {
     private static final int MARGIN = 50;
     /** 连续输入只跑最后一次。 */
     private static final long DEBOUNCE = 80;
+    /** span 复用池上限，避免超大文件的窗口把上万条 span 长期钉在内存里。 */
+    private static final int MAX_POOL = 4096;
     private static final int[] NONE = new int[0];
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -61,7 +63,8 @@ final class HighlightController {
     void attach(CoreEditText target) { view = target; }
 
     void shutdown() {
-        main.removeCallbacks(lex);
+        version++;
+        main.removeCallbacksAndMessages(null);
         view = null;
         worker.shutdownNow();
     }
@@ -90,11 +93,24 @@ final class HighlightController {
             changeOldEnd = oldEnd;
             changeNewEnd = newEnd;
         }
+        // Editable 会自行平移已贴的 span，跟踪窗口必须跟着走，否则边缘 span 会漏清。
+        if (paintedFrom >= 0) {
+            int[] window = TextEdits.shiftRange(paintedFrom, paintedTo, start, oldEnd, newEnd);
+            paintedFrom = window[0];
+            paintedTo = window[1];
+        }
         version++;
         applied = -1;
         onSelection();
         main.removeCallbacks(lex);
         main.postDelayed(lex, DEBOUNCE);
+    }
+
+    /** 组合被取消时文本没有变化，sync 不会再报一次编辑；把累积的变更补发出去，否则高亮停在旧文本上。 */
+    void flushPending() {
+        if (changes == 0) return;
+        main.removeCallbacks(lex);
+        main.post(lex);
     }
 
     int[] fold(int caret) {
@@ -111,13 +127,20 @@ final class HighlightController {
         for (BracketSpan span : text.getSpans(0, text.length(), BracketSpan.class)) text.removeSpan(span);
         if (bracketVersion != version || bracketIndex == null || BaseInputConnection.getComposingSpanStart(text) >= 0) return;
         int[] pair = bracketIndex.near(view.getSelectionEnd());
+        boolean dark = (view.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         for (int position : pair) {
-            if (position < text.length()) text.setSpan(new BracketSpan(), position, position + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (position < text.length()) text.setSpan(new BracketSpan(dark ? 0xFF26486F : 0xFFDBEAFE), position, position + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
     }
 
     private static final class BracketSpan extends CharacterStyle {
-        @Override public void updateDrawState(TextPaint paint) { paint.setUnderlineText(true); }
+        private final int background;
+        BracketSpan(int background) { this.background = background; }
+        @Override public void updateDrawState(TextPaint paint) {
+            paint.setUnderlineText(true);
+            paint.bgColor = background;
+        }
     }
 
     void onScroll() {
@@ -131,17 +154,8 @@ final class HighlightController {
         main.removeCallbacks(lex);
         // 组合态文本尚未进入核心，此时不更新阈值或覆盖输入法样式。
         if (BaseInputConnection.getComposingSpanStart(view.getText()) >= 0) return;
-        boolean overLimit = TextCodec.exceedsUtf8Limit(view.getText(), TextCodec.STYLING_LIMIT_BYTES);
-        if (overLimit != limited) { limited = overLimit; limitChanged.run(); }
-        if (limited) {
-            changes = 0;
-            forceFull = true;
-            clearSpans();
-            bracketIndex = null;
-            onSelection();
-            return;
-        }
         // shortcut: 80 ms 内多次编辑就整体重扫；要连打也增量，需先合并脏区间再喂 update。
+        // UTF-8 上限统计是 O(N) 整篇扫描，一并放到 worker 里做，主线程不再每次按键数一遍字节。
         boolean whole = full || forceFull || changes != 1;
         Job job = new Job(version, view.getText().toString(), language, whole,
                 changeStart, changeOldEnd, changeNewEnd, visibleFrom(), visibleTo());
@@ -151,6 +165,17 @@ final class HighlightController {
     }
 
     private void run(Job job) {
+        if (TextCodec.exceedsUtf8Limit(job.text, TextCodec.STYLING_LIMIT_BYTES)) {
+            main.post(() -> {
+                if (job.version != version) return;
+                if (!limited) { limited = true; limitChanged.run(); }
+                forceFull = true;
+                clearSpans();
+                bracketIndex = null;
+                onSelection();
+            });
+            return;
+        }
         try {
             if (engine.language() != job.language) {
                 engine = new SyntaxHighlighter();
@@ -168,6 +193,7 @@ final class HighlightController {
         txteditor.core.text.BracketPairs brackets = engine.brackets();
         main.post(() -> {
             if (job.version == version) {
+                if (limited) { limited = false; limitChanged.run(); }
                 bracketIndex = brackets;
                 bracketVersion = job.version;
                 apply(painted);
@@ -216,11 +242,17 @@ final class HighlightController {
     private void apply(Painted painted) {
         if (view == null || painted == null) return;
         Editable text = view.getText();
-        for (TokenSpan span : text.getSpans(0, text.length(), TokenSpan.class)) text.removeSpan(span);
-        int size = painted.tokens.length / 3, used = 0, width = text.length();
+        // 上一次贴色覆盖区间之外的 TokenSpan 在更早的 apply 里已经清过，只需清旧窗口；
+        // 窗口已随编辑平移（见 onTextChanged），所以这里不会漏掉边缘 span。
+        int width = text.length();
+        int clearTo = paintedTo < 0 ? width : Math.min(paintedTo, width);
+        int clearFrom = paintedFrom < 0 || paintedFrom > clearTo ? 0 : paintedFrom;
+        for (TokenSpan span : text.getSpans(clearFrom, clearTo, TokenSpan.class)) text.removeSpan(span);
+        int[] colors = palette(view.getContext());
+        int size = painted.tokens.length / 3, used = 0;
         for (int i = 0; i < size; i++) {
             int start = painted.tokens[i * 3], end = painted.tokens[i * 3 + 1], type = painted.tokens[i * 3 + 2];
-            int color = color(view.getContext(), (byte) type);
+            int color = color(colors, (byte) type);
             if (color == 0) continue;
             // 同色相邻 token 合并，span 数量通常能减半。
             while (i + 1 < size && painted.tokens[(i + 1) * 3 + 2] == type && painted.tokens[(i + 1) * 3] == end) {
@@ -242,7 +274,8 @@ final class HighlightController {
 
     private TokenSpan create() {
         TokenSpan span = new TokenSpan();
-        pool.add(span);
+        // 池按需增长但有上限：超大文件里一次窗口可能有上万个 token，无上限复用表等于把内存钉死。
+        if (pool.size() < MAX_POOL) pool.add(span);
         return span;
     }
 
@@ -265,7 +298,9 @@ final class HighlightController {
     }
 
     private int visualLine(Layout layout, int offsetY) {
-        int line = layout.getLineForVertical(Math.max(0, view.getScrollY() + offsetY));
+        // 布局坐标从 paddingTop 之下开始，漏减会把可视窗口整体下移一屏，顶部一行永远补不上色。
+        int padding = view.getTotalPaddingTop();
+        int line = layout.getLineForVertical(Math.max(0, view.getScrollY() + offsetY - padding));
         return Math.max(0, Math.min(line, layout.getLineCount() - 1));
     }
 
@@ -309,31 +344,60 @@ final class HighlightController {
     }
 
     /** token 类型 → 颜色；0 表示不上色。明暗两套取自设计文档附录 A。 */
-    static int color(Context context, byte type) {
-        boolean dark = (context.getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        switch (type) {
-            case TokenType.KEYWORD: return dark ? 0xFFC586C0 : 0xFFAF00DB;
-            case TokenType.TYPE: return dark ? 0xFF4EC9B0 : 0xFF267F99;
-            case TokenType.LITERAL: return dark ? 0xFF569CD6 : 0xFF0000FF;
-            case TokenType.NUMBER: return dark ? 0xFFB5CEA8 : 0xFF098658;
-            case TokenType.STRING: return dark ? 0xFFCE9178 : 0xFFA31515;
-            case TokenType.CHAR: return dark ? 0xFFCE9178 : 0xFFA31515;
-            case TokenType.COMMENT: return dark ? 0xFF6A9955 : 0xFF008000;
-            case TokenType.ANNOTATION: return dark ? 0xFFDCDCAA : 0xFF808000;
-            case TokenType.PREPROCESSOR: return dark ? 0xFF9CDCFE : 0xFF808080;
-            case TokenType.OPERATOR: return dark ? 0xFFD4D4D4 : 0xFF1A2130;
-            case TokenType.TAG: return dark ? 0xFF569CD6 : 0xFF800000;
-            case TokenType.ATTRIBUTE: return dark ? 0xFF9CDCFE : 0xFFA31515;
-            case TokenType.HEADING: return dark ? 0xFF9CDCFE : 0xFF2859BD;
-            case TokenType.LINK: return dark ? 0xFF4FA3FF : 0xFF0B5FD0;
-            case TokenType.CODE: return dark ? 0xFFCE9178 : 0xFFA31515;
-            case TokenType.MARKER:
-            case TokenType.LIST_MARKER:
-            case TokenType.QUOTE:
-            case TokenType.TABLE:
-                return dark ? 0xFF7F8C9E : 0xFF8A94A6;
-            default: return 0;
-        }
+    static int color(Context context, byte type) { return color(palette(context), type); }
+
+    static int color(int[] table, byte type) {
+        return type >= 0 && type < table.length ? table[type] : 0;
+    }
+
+    /** 整批贴色/整块着色用的颜色表：一次配置读取换掉每个 token 一次。 */
+    static int[] palette(Context context) {
+        return (context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES ? DARK : LIGHT;
+    }
+
+    private static final int[] DARK = new int[TokenType.COUNT];
+    private static final int[] LIGHT = new int[TokenType.COUNT];
+
+    static {
+        LIGHT[TokenType.KEYWORD] = 0xFFAF00DB;
+        LIGHT[TokenType.TYPE] = 0xFF267F99;
+        LIGHT[TokenType.LITERAL] = 0xFF0000FF;
+        LIGHT[TokenType.NUMBER] = 0xFF098658;
+        LIGHT[TokenType.STRING] = 0xFFA31515;
+        LIGHT[TokenType.CHAR] = 0xFFA31515;
+        LIGHT[TokenType.COMMENT] = 0xFF008000;
+        LIGHT[TokenType.ANNOTATION] = 0xFF6B6B00;
+        LIGHT[TokenType.PREPROCESSOR] = 0xFF6B6B6B;
+        LIGHT[TokenType.OPERATOR] = 0xFF1A2130;
+        LIGHT[TokenType.TAG] = 0xFF800000;
+        LIGHT[TokenType.ATTRIBUTE] = 0xFFA31515;
+        LIGHT[TokenType.HEADING] = 0xFF2859BD;
+        LIGHT[TokenType.LINK] = 0xFF0B5FD0;
+        LIGHT[TokenType.CODE] = 0xFFA31515;
+        LIGHT[TokenType.MARKER] = 0xFF8A94A6;
+        LIGHT[TokenType.LIST_MARKER] = 0xFF8A94A6;
+        LIGHT[TokenType.QUOTE] = 0xFF8A94A6;
+        LIGHT[TokenType.TABLE] = 0xFF8A94A6;
+
+        DARK[TokenType.KEYWORD] = 0xFFC586C0;
+        DARK[TokenType.TYPE] = 0xFF4EC9B0;
+        DARK[TokenType.LITERAL] = 0xFF569CD6;
+        DARK[TokenType.NUMBER] = 0xFFB5CEA8;
+        DARK[TokenType.STRING] = 0xFFCE9178;
+        DARK[TokenType.CHAR] = 0xFFCE9178;
+        DARK[TokenType.COMMENT] = 0xFF6A9955;
+        DARK[TokenType.ANNOTATION] = 0xFFDCDCAA;
+        DARK[TokenType.PREPROCESSOR] = 0xFF9CDCFE;
+        DARK[TokenType.OPERATOR] = 0xFFD4D4D4;
+        DARK[TokenType.TAG] = 0xFF569CD6;
+        DARK[TokenType.ATTRIBUTE] = 0xFF9CDCFE;
+        DARK[TokenType.HEADING] = 0xFF9CDCFE;
+        DARK[TokenType.LINK] = 0xFF4FA3FF;
+        DARK[TokenType.CODE] = 0xFFCE9178;
+        DARK[TokenType.MARKER] = 0xFF7F8C9E;
+        DARK[TokenType.LIST_MARKER] = 0xFF7F8C9E;
+        DARK[TokenType.QUOTE] = 0xFF7F8C9E;
+        DARK[TokenType.TABLE] = 0xFF7F8C9E;
     }
 }

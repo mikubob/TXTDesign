@@ -50,8 +50,15 @@ final class RecentFiles {
 
     /** 打开或保存成功后记录；同一 URI 只留最新一条，超出的旧记录丢弃。 */
     static Entry add(File file, String uri, String name) {
-        if (uri == null || uri.isEmpty()) return new Entry("", "", 0, 0, 0);
         List<Entry> entries = read(file);
+        Entry entry = add(entries, uri, name);
+        write(file, entries);
+        return entry;
+    }
+
+    /** 纯内存版本：ViewModel 持有快照，写盘由调用方统一派发，避免主线程读盘与并发写盘互踩。 */
+    static Entry add(List<Entry> entries, String uri, String name) {
+        if (uri == null || uri.isEmpty()) return new Entry("", "", 0, 0, 0);
         Entry previous = null;
         for (int i = entries.size() - 1; i >= 0; i--) {
             if (entries.get(i).uri.equals(uri)) previous = entries.remove(i);
@@ -60,24 +67,27 @@ final class RecentFiles {
                 previous == null ? 0 : previous.caret, previous == null ? 0 : previous.top);
         entries.add(0, entry);
         while (entries.size() > LIMIT) entries.remove(entries.size() - 1);
-        write(file, entries);
         return entry;
     }
 
     static void remember(File file, String uri, int caret, int top) {
         List<Entry> entries = read(file);
+        if (remember(entries, uri, caret, top)) write(file, entries);
+    }
+
+    /** 返回是否真的改动了某条记录。 */
+    static boolean remember(List<Entry> entries, String uri, int caret, int top) {
         for (int i = 0; i < entries.size(); i++) {
             Entry entry = entries.get(i);
             if (!entry.uri.equals(uri)) continue;
-            if (caret != entry.caret || top != entry.top) {
-                entries.set(i, new Entry(uri, entry.name, entry.time, caret, top));
-                write(file, entries);
-            }
-            return;
+            if (caret == entry.caret && top == entry.top) return false;
+            entries.set(i, new Entry(uri, entry.name, entry.time, caret, top));
+            return true;
         }
+        return false;
     }
 
-    private static void write(File file, List<Entry> entries) {
+    static void write(File file, List<Entry> entries) {
         File temp = new File(file.getPath() + ".tmp");
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();

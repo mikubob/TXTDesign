@@ -16,14 +16,17 @@ public final class BracketPairs {
         int[] stack = new int[32];
         int depth = 0;
         for (int line = 0; line < syntax.lineCount(); line++) {
+            // paint 从该行缓存的行首状态起算，不必从头重扫；token 也用来整段跳过字符串与注释。
             syntax.paint(line, line, tokens);
-            int token = 0;
-            for (int i = syntax.lineStart(line), end = syntax.lineEnd(line); i < end; i++) {
-                char c = text.charAt(i);
-                int kind = "([{)]}".indexOf(c);
-                if (kind < 0) continue;
+            int token = 0, end = syntax.lineEnd(line);
+            for (int i = syntax.lineStart(line); i < end; i++) {
                 while (token < tokens.size() && tokens.end(token) <= i) token++;
-                if (token < tokens.size() && tokens.start(token) <= i && ignored(tokens.type(token))) continue;
+                if (token < tokens.size() && tokens.start(token) <= i && ignored(tokens.type(token))) {
+                    i = tokens.end(token) - 1;
+                    continue;
+                }
+                int kind = kind(text.charAt(i));
+                if (kind < 0) continue;
                 if (count == offsets.length) {
                     offsets = Arrays.copyOf(offsets, count * 2);
                     partners = Arrays.copyOf(partners, count * 2);
@@ -35,7 +38,7 @@ public final class BracketPairs {
                     stack[depth++] = count;
                 } else if (depth > 0) {
                     int open = stack[depth - 1];
-                    if ("([{".charAt(kind - 3) == text.charAt(offsets[open])) {
+                    if (opener(kind) == text.charAt(offsets[open])) {
                         depth--;
                         partners[open] = i;
                         partners[count] = offsets[open];
@@ -43,6 +46,27 @@ public final class BracketPairs {
                 }
                 count++;
             }
+        }
+    }
+
+    /** 0–2 是开括号，3–5 是对应的闭括号。 */
+    private static int kind(char c) {
+        switch (c) {
+            case '(': return 0;
+            case '[': return 1;
+            case '{': return 2;
+            case ')': return 3;
+            case ']': return 4;
+            case '}': return 5;
+            default: return -1;
+        }
+    }
+
+    private static char opener(int close) {
+        switch (close) {
+            case 3: return '(';
+            case 4: return '[';
+            default: return '{';
         }
     }
 

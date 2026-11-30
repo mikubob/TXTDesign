@@ -26,13 +26,15 @@ final class EditorBinding extends DocumentFilter {
     final EditorModel model;
     final SyntaxPainter painter;
     private final Runnable changed;
+    private final Runnable caretMoved;
     private final Consumer<String> error;
     private boolean writing;
     private boolean composing;
     private boolean grouping;
 
-    EditorBinding(JTextPane area, EditorModel model, Runnable changed, Consumer<String> error) {
-        this.area = area; this.model = model; this.changed = changed; this.error = error;
+    EditorBinding(JTextPane area, EditorModel model, Runnable changed, Runnable caretMoved, Consumer<String> error) {
+        this.area = area; this.model = model; this.changed = changed;
+        this.caretMoved = caretMoved; this.error = error;
         this.painter = new SyntaxPainter(area, false);
         ((AbstractDocument) area.getDocument()).setDocumentFilter(this);
         area.addCaretListener(event -> {
@@ -44,7 +46,7 @@ final class EditorBinding extends DocumentFilter {
                 model.setSelection(start, end);
                 if (start != area.getSelectionStart() || end != area.getSelectionEnd()) syncSelection();
             }
-            changed.run();
+            caretMoved.run(); // 只是光标动了：整篇统计、草稿落盘与行号重排都不该跟着跑
             painter.schedule(); // 滚动/光标移动后可视行可能变了
         });
         area.addInputMethodListener(new InputMethodListener() {
@@ -132,6 +134,8 @@ final class EditorBinding extends DocumentFilter {
             composing = false;
             if (!model.getText().equals(now)) refresh();
             else {
+                // 文本已一致，但模型确实从旧文本换成了 now；高亮快照还停在组合前，必须喂增量。
+                painter.edited(start, oldEnd, newEnd);
                 int caret = Math.min(area.getCaretPosition(), model.length());
                 while (!model.isBoundary(caret)) caret++;
                 model.setSelection(caret, caret);

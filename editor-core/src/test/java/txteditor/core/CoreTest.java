@@ -38,6 +38,9 @@ public final class CoreTest {
         try { TextCodec.decodeUtf8(new byte[] {(byte)0xc3, 0x28}); throw new AssertionError("bad UTF-8 accepted"); }
         catch (CharacterCodingException expected) { checks++; }
         textKeys();
+        codec();
+        gapBuffer();
+        counts();
         randomEdits(); randomKmp(); transactions(); navigation();
         System.out.println("CoreTest PASS: " + checks + " checks");
     }
@@ -128,6 +131,60 @@ public final class CoreTest {
         }
     }
 
+    /** 换行统一与代理项校验合进一遍扫描后，干净文本必须原引用返回。 */
+    private static void codec() {
+        String clean = new StringBuilder("中文😀\n尾").toString();
+        check(TextCodec.normalize(clean) == clean);
+        eq("x😀\n", TextCodec.normalize("x😀\r\n"));
+        eq("😀\n", TextCodec.normalize("😀\r"));
+        eq("a\nb\n", TextCodec.normalize("a\r\nb\r"));
+        rejects(() -> TextCodec.normalize("a\r\uD800"));
+        rejects(() -> TextCodec.normalize("a\uDC00"));
+        rejects(() -> TextCodec.normalize("ab\uD83D"));
+        eq(8, TextCodec.utf8Length("中😀a", 0, 4, Integer.MAX_VALUE));
+        eq(7, TextCodec.utf8Length("中😀a", 0, 4, 6));
+    }
+
+    /** 按间隙分段拷贝的三条路径与扩容后都必须等于逻辑视图。 */
+    private static void gapBuffer() {
+        GapBuffer gap = new GapBuffer();
+        gap.replace(0, 0, "0123456789");
+        gap.replace(3, 3, "abc");
+        eq("012abc3456789", gap.toString());
+        eq("012abc", gap.subSequence(0, 6));
+        eq("3456789", gap.subSequence(6, 13));
+        eq("abc345", gap.subSequence(3, 9));
+        eq("", gap.subSequence(6, 6));
+        gap.replace(6, 6, repeat("扩", 100));
+        gap.checkInvariant();
+        eq(113, gap.length());
+        eq("012abc" + repeat("扩", 100) + "3456789", gap.toString());
+        eq("3456789", gap.subSequence(106, 113));
+        eq("", gap.subSequence(113, 113));
+    }
+
+    /** 代理项对增量计数与保存点引用缓存。 */
+    private static void counts() {
+        EditorModel m = new EditorModel();
+        m.load("😀😀😀");
+        eq(3, m.getCodePointCount());
+        m.replace(2, 4, "");
+        eq(2, m.getCodePointCount());
+        m.replace(2, 2, "😁");
+        eq(3, m.getCodePointCount());
+        eq(6, m.length());
+        check(m.undo()); check(m.undo());
+        eq(3, m.getCodePointCount());
+        m.load("aaa");
+        m.markSaved(); check(!m.isModified());
+        m.replace(0, 1, "b"); check(m.isModified());
+        m.undo(); check(!m.isModified());
+        // 保存旧快照时保存点不在栈上，只能比文本；撤销回到那份快照即视为干净
+        m.replace(0, 1, "c"); String snapshot = m.getText();
+        m.replace(0, 1, "d"); m.markSaved(snapshot);
+        check(m.isModified()); m.undo(); check(!m.isModified());
+    }
+
     private static void editorCommands() {
         EditorModel model = new EditorModel();
         model.load("a\n  b\nc");
@@ -151,6 +208,19 @@ public final class CoreTest {
         eq(4, model.getSelectionEnd());
         check(model.undo()); check(model.redo());
         eq(4, model.getSelectionEnd());
+        model.load("a ``` b");
+        model.setSelection(2, 5);
+        model.apply(EditorModel.Command.FENCE);
+        eq("````\na ``` b\n````", model.getText());
+        eq(7, model.getSelectionStart()); eq(10, model.getSelectionEnd());
+        check(model.undo()); eq("a ``` b", model.getText());
+
+        model.load("\t  a\n    b\n\tc");
+        model.setSelection(1, 11);
+        model.apply(EditorModel.Command.OUTDENT);
+        eq("  a\nb\n\tc", model.getText());
+        eq(0, model.getSelectionStart()); eq(6, model.getSelectionEnd());
+        check(model.undo()); eq("\t  a\n    b\n\tc", model.getText());
         model.load(new String(Character.toChars(0x1f600)));
         eq(0, model.clampOffset(1));
         eq(2, model.clampOffset(100));
@@ -158,6 +228,7 @@ public final class CoreTest {
 
     private static void navigation() {
         editorCommands();
+        replaceAllBoundaries();
         EditorModel model = new EditorModel();
         model.load("aaa\n😀\n");
         eq(2, model.countMatches("aa"));
@@ -172,6 +243,23 @@ public final class CoreTest {
         eq(0, model.replaceAll("missing", ""));
         eq(1, model.replaceAll("😀", "😀"));
         eq(true, model.redo());
+        // 只重建首末匹配之间的一段：重叠、替换词含查找词、整篇都要对齐
+        model.load("aaaa");
+        eq(2, model.replaceAll("aa", "b"));
+        eq("bb", model.getText());
+        check(model.undo());
+        eq("aaaa", model.getText());
+        model.load("aaa");
+        eq(1, model.replaceAll("aa", "b"));
+        eq("ba", model.getText());
+        model.load("x a y");
+        eq(1, model.replaceAll("a", "aa"));
+        eq("x aa y", model.getText());
+        eq(6, model.getSelectionStart());
+        model.load("abab");
+        eq(2, model.replaceAll("ab", "ab"));
+        eq("abab", model.getText());
+        check(!model.isModified());
         model.load("aaa\n" + Character.toString((char) 0xd83d) + Character.toString((char) 0xde00) + "\n");
         eq(1, model.findPrevious("aa", 0));
         eq(0, model.findPrevious("aa", 2));
@@ -183,6 +271,36 @@ public final class CoreTest {
         check(!model.canUndo());
         check(!TextCodec.exceedsUtf8Limit("中😀", 7));
         check(TextCodec.exceedsUtf8Limit("中😀", 6));
+    }
+
+    private static void replaceAllBoundaries() {
+        EditorModel model = new EditorModel();
+        model.load("aa");
+        model.beginTransaction();
+        try {
+            model.replace(0, 0, "x");
+            eq(2, model.replaceAll("a", "b"));
+        } finally { model.endTransaction(); }
+        eq("xbb", model.getText());
+        check(model.undo()); eq("xaa", model.getText());
+        check(model.undo()); eq("aa", model.getText());
+        check(!model.isModified());
+
+        // 结果的 UTF-16 长度可接受，UTF-8 的体积仍可能超限。
+        char[] chars = new char[TextCodec.FILE_LIMIT_BYTES / 3 + 1];
+        java.util.Arrays.fill(chars, 'a');
+        String original = new String(chars);
+        model.load(original);
+        model.setSelection(1, 2);
+        try {
+            model.replaceAll("a", "中");
+            throw new AssertionError("超限的全部替换应拒绝");
+        } catch (IllegalArgumentException expected) {
+            eq(TextKeys.REPLACE_TOO_LARGE, expected.getMessage());
+        }
+        eq(original, model.getText());
+        eq(1, model.getSelectionStart()); eq(2, model.getSelectionEnd());
+        check(!model.canUndo()); check(!model.isModified());
     }
 
     private static void randomKmp() {

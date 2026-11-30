@@ -94,15 +94,24 @@ public final class MdDocument {
         return cached;
     }
 
+    /** 预览只允许将这三种协议交给系统处理。 */
+    public static boolean isSafeLink(String target) {
+        if (target == null) return false;
+        int colon = target.indexOf(':');
+        if (colon < 4 || colon > 6 || colon == target.length() - 1) return false;
+        String scheme = target.substring(0, colon).toLowerCase(java.util.Locale.ROOT);
+        return "http".equals(scheme) || "https".equals(scheme) || "mailto".equals(scheme);
+    }
+
     /** 只认首版支持的行内标记；嵌套强调按最外层处理。 */
     private void scan(int from, int to, List<MdSpan> out) {
         int i = from, bracket = from - 1, paren = from - 1;
         while (i < to) {
             char c = text.charAt(i);
-            if (c == '\\') { i += 2; continue; }
+            if (c == '\\') { i = escaped(i + 1, to); continue; }
             if (c == '`') {
                 int close = find(i + 1, to, '`');
-                if (close > 0) {
+                if (close > i + 1) {
                     out.add(new MdSpan(MdSpan.CODE, i, i + 1, true));
                     out.add(new MdSpan(MdSpan.CODE, i + 1, close, false));
                     out.add(new MdSpan(MdSpan.CODE, close, close + 1, true));
@@ -115,7 +124,7 @@ public final class MdDocument {
                 int width = run >= 2 ? 2 : 1;
                 if (c != '~' || width == 2) {
                     int close = findRun(i + width, to, c, width);
-                    if (close > 0) {
+                    if (close > i + width) {
                         byte kind = c == '~' ? MdSpan.STRIKE : width == 2 ? MdSpan.BOLD : MdSpan.ITALIC;
                         out.add(new MdSpan(kind, i, i + width, true));
                         out.add(new MdSpan(kind, i + width, close, false));
@@ -127,10 +136,12 @@ public final class MdDocument {
                 i += Math.max(1, run);
                 continue;
             }
-            if (c == '[') {
+            boolean image = c == '!' && i + 1 < to && text.charAt(i + 1) == '[';
+            if (c == '[' || image) {
+                int label = i + (image ? 2 : 1);
                 // 相邻的未闭合标记共用同一个向前游标，扫描失败后也不回头。
                 if (bracket <= i) {
-                    bracket = find(i + 1, to, ']');
+                    bracket = find(label, to, ']');
                     if (bracket < 0) bracket = to;
                 }
                 if (bracket > 0 && bracket + 1 < to && text.charAt(bracket + 1) == '(') {
@@ -140,11 +151,17 @@ public final class MdDocument {
                     }
                     if (paren < to) {
                         int close = paren;
-                        out.add(new MdSpan(MdSpan.LINK, i, i + 1, true));
-                        out.add(new MdSpan(MdSpan.LINK, i + 1, bracket, false));
-                        out.add(new MdSpan(MdSpan.LINK, bracket, bracket + 2, true));
-                        out.add(new MdSpan(MdSpan.LINK, bracket + 2, close, true));
-                        out.add(new MdSpan(MdSpan.LINK, close, close + 1, true));
+                        if (image) {
+                            out.add(new MdSpan(MdSpan.LINK, i, label, true));
+                            out.add(new MdSpan(MdSpan.LINK, bracket, close + 1, true));
+                        } else if (label < bracket && bracket + 2 < close) {
+                            String target = text.substring(bracket + 2, close);
+                            if (isSafeLink(target)) {
+                                out.add(new MdSpan(MdSpan.LINK, i, label, true));
+                                out.add(new MdSpan(MdSpan.LINK, label, bracket, false, target));
+                                out.add(new MdSpan(MdSpan.LINK, bracket, close + 1, true));
+                            }
+                        }
                         i = close + 1;
                         continue;
                     }
@@ -152,6 +169,13 @@ public final class MdDocument {
             }
             i++;
         }
+    }
+
+    /** 跳过 \ 之后的一个字符；遇到代理项对整体跳过。 */
+    private int escaped(int from, int to) {
+        if (from >= to) return from;
+        return from + (Character.isHighSurrogate(text.charAt(from)) && from + 1 < to
+                && Character.isLowSurrogate(text.charAt(from + 1)) ? 2 : 1);
     }
 
     private int repeat(int from, int to, char c) {

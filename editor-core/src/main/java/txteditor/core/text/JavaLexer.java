@@ -2,7 +2,7 @@ package txteditor.core.text;
 
 /** Java：C 风格扫描 + 注解 + 文本块。 */
 final class JavaLexer extends CStyleLexer {
-    JavaLexer() { super(true); }
+    JavaLexer() { super(true, true, false); }
 
     @Override void define() {
         keyword("abstract", "assert", "break", "case", "catch", "class", "const", "continue", "default",

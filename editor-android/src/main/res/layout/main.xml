@@ -65,7 +65,7 @@
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
                 <com.google.android.material.textfield.TextInputLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:hint="@string/pattern" app:endIconMode="clear_text"
+                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:id="@+id/pattern_layout" app:endIconMode="clear_text"
                     app:boxCornerRadiusTopStart="14dp" app:boxCornerRadiusTopEnd="14dp" app:boxCornerRadiusBottomStart="14dp" app:boxCornerRadiusBottomEnd="14dp">
                     <com.google.android.material.textfield.TextInputEditText android:id="@+id/pattern" android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:minHeight="56dp" android:singleLine="true" android:inputType="text" android:imeOptions="actionSearch|flagNoExtractUi" android:textSize="16sp" />

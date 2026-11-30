@@ -87,9 +87,21 @@ public final class DeviceTests extends Instrumentation {
         Bundle result = new Bundle();
         try {
             ActivityMonitor previewMonitor = arguments.containsKey("preview") ? addMonitor(MainActivity.class.getName(), null, false) : null;
+            boolean stageThree = "true".equals(arguments.getString("stageThree"));
+            File damagedRecovery = new File(getTargetContext().getFilesDir(), "recovery.bin");
+            if (stageThree) {
+                File draft = new File(getTargetContext().getFilesDir(), "draft.bin");
+                DraftStore.delete(damagedRecovery);
+                DraftStore.write(draft, new SessionSnapshot("中文😀\nabc", "", "阶段三.txt", 4, 4, 0, "", "", false), "");
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(damagedRecovery)) { out.write(0); }
+                if (!damagedRecovery.setLastModified(draft.lastModified() + 1000))
+                    throw new AssertionError("无法将损坏的恢复副本标为较新");
+            }
             Intent intent = new Intent(Intent.ACTION_MAIN).setClassName(getTargetContext(), "txteditor.android.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             bind((MainActivity) startActivitySync(intent)); ready();
             if (previewMonitor != null) { preview(previewMonitor); removeMonitor(previewMonitor); }
+            else if (stageThree) stageThree(damagedRecovery);
+            else if ("true".equals(arguments.getString("oversizedOpen"))) oversizedOpen();
             else if ("true".equals(arguments.getString("restore"))) {
                 ui(() -> {
                     equal("进程恢复😀\n", editor.getText().toString()); equal(true, state.core.isModified());
@@ -103,6 +115,69 @@ public final class DeviceTests extends Instrumentation {
             result.putString("stream", "DeviceTests FAILED: " + android.util.Log.getStackTraceString(error));
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void stageThree(File damagedRecovery) throws Exception {
+        ui(() -> {
+            equal("中文😀\nabc", editor.getText().toString());
+            equal(true, damagedRecovery.isFile());
+            activity.findViewById(R.id.files).performClick();
+        });
+        clickText(TextKeys.LINE_NUMBERS);
+        ui(() -> equal(true, editor.lineNumbers()));
+        ActivityMonitor monitor = addMonitor(MainActivity.class.getName(), null, false);
+        ui(() -> activity.setRequestedOrientation(activity.getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT
+                ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+        Activity rotated = waitForMonitorWithTimeout(monitor, 5000);
+        removeMonitor(monitor);
+        if (rotated == null) throw new AssertionError("旋转重建未发生");
+        bind((MainActivity) rotated);
+        ready();
+        ui(() -> {
+            equal(true, editor.lineNumbers());
+            editor.setSelection(4);
+            String status = ((android.widget.TextView) activity.findViewById(R.id.status)).getText().toString();
+            equal(true, status.contains("第 1 行第 5 列"));
+            equal(true, status.contains("UTF-8 / LF"));
+            state.newDocument(LanguageId.MARKDOWN);
+            editor.getText().replace(0, 0, "[安全](https://example.org) [本地](file:/x) ![图片](https://example.org/x)");
+            editor.sync(false);
+            activity.findViewById(R.id.mode_preview).performClick();
+        });
+        androidx.recyclerview.widget.RecyclerView preview = activity.findViewById(R.id.preview);
+        android.widget.TextView block = waitForPreviewText(preview, "安全 [本地](file:/x) 图片");
+        ui(() -> {
+            android.text.Spanned rendered = (android.text.Spanned) block.getText();
+            equal(1, rendered.getSpans(0, rendered.length(), android.text.style.ClickableSpan.class).length);
+            equal(true, block.getHeight() >= Math.round(48 * block.getResources().getDisplayMetrics().density));
+            char[] large = new char[TextCodec.STYLING_LIMIT_BYTES / 3 + 2048];
+            java.util.Arrays.fill(large, '中');
+            for (int i = 511; i < large.length; i += 512) large[i] = '\n';
+            editor.getText().replace(0, editor.length(), new String(large));
+            editor.sync(false);
+            equal(true, TextCodec.exceedsUtf8Limit(state.core.getText(), TextCodec.STYLING_LIMIT_BYTES));
+        });
+        waitForPreviewText(preview, TextKeys.STYLING_TOO_LARGE);
+        checks++;
+        ui(() -> state.newDocument(LanguageId.PLAIN));
+        DraftStore.delete(damagedRecovery);
+    }
+
+    private android.widget.TextView waitForPreviewText(androidx.recyclerview.widget.RecyclerView preview, String expected)
+            throws Exception {
+        android.widget.TextView[] found = {null};
+        for (int i = 0; i < 100; i++) {
+            ui(() -> {
+                androidx.recyclerview.widget.RecyclerView.ViewHolder holder = preview.findViewHolderForAdapterPosition(0);
+                if (holder != null && holder.itemView instanceof android.widget.TextView) {
+                    android.widget.TextView item = (android.widget.TextView) holder.itemView;
+                    if (expected.contentEquals(item.getText())) found[0] = item;
+                }
+            });
+            if (found[0] != null) return found[0];
+            Thread.sleep(50);
+        }
+        throw new AssertionError("预览未显示：" + expected);
     }
 
     private void sourceViews() throws Exception {
@@ -206,7 +281,40 @@ public final class DeviceTests extends Instrumentation {
         });
     }
 
+    private void oversizedOpen() throws Exception {
+        String text = "当前😀\n仍可编辑";
+        ui(() -> {
+            state.newDocument();
+            editor.getText().replace(0, editor.length(), text);
+            editor.sync(false);
+        });
+        for (String name : new String[] {"declared-oversized", "stream-oversized"}) {
+            Uri uri = Uri.parse("content://txteditor.android.tests.docs/" + name);
+            AtomicReference<String> notice = new AtomicReference<>();
+            Runnable observer = state.observer;
+            try {
+                ui(() -> {
+                    state.observer = () -> {
+                        if (!state.busy) notice.set(state.message);
+                        observer.run();
+                    };
+                    state.open(uri);
+                });
+                ready();
+                ui(() -> {
+                    equal(TextKeys.of(TextKeys.TOO_LARGE_REFUSED, "16 MiB"), notice.get());
+                    equal(text, state.core.getText());
+                    equal(text, editor.getText().toString());
+                    equal(true, state.core.isModified());
+                    equal("", state.uri);
+                });
+            } finally { ui(() -> state.observer = observer); }
+        }
+        ui(state::newDocument);
+    }
+
     private void exercise() throws Exception {
+        oversizedOpen();
         sourceViews();
         markdownNavigation();
         ui(() -> {
@@ -288,7 +396,7 @@ public final class DeviceTests extends Instrumentation {
         ui(() -> equal("跨行\n😀", state.core.getText()));
         ui(() -> { editor.setSelection(0, 2); editor.onTextContextMenuItem(android.R.id.cut); });
         ui(() -> { equal("\n😀", state.core.getText()); activity.findViewById(R.id.undo).performClick(); equal("跨行\n😀", state.core.getText()); });
-        ui(() -> activity.findViewById(R.id.files).performClick()); clickText("打开"); clickText("放弃");
+        ui(() -> activity.findViewById(R.id.files).performClick()); clickText("打开"); clickText(TextKeys.DISCARD);
         // The actual system SAF picker is cancelled; neither URI nor text may change.
         Thread.sleep(350); sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); waitForIdleSync();
         ui(() -> { equal("跨行\n😀", state.core.getText()); equal("", state.uri); });

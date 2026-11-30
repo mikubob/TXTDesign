@@ -34,9 +34,9 @@ boolean dirty = model.isModified();
 
 `findNext` 不修改选区；调用方选中返回的匹配。`findPrevious` 查找指定偏移之前的完整匹配，并支持回绕。`countMatches` 统计所有字面命中，重叠命中分别计数。`lineStart` 接收从 1 开始的行号。单次替换：当前选区等于查找词则 `replace`，否则先 `findNext` 再替换。平台输入适配不得使用独立原生撤销；组合输入应保留控件组合态，提交后同步到模型。加载与撤销重做的程序回写需抑制输入回调。
 
-实现：`GapBuffer` 自行维护 char 数组及间隙；`Kmp` 自行构造前缀表；`EditorModel` 用两个 `ArrayDeque` 保存可逆编辑。逻辑读取 O(1)，插入/删除 O(d+k)，扩容另加 O(N)，KMP O(N+M)/O(M)，导出、统计、修改状态 O(N)。历史空间 O(H)。UI 文本镜像和统计会增加 O(N)，不能把整次按键称为 O(1)。
+实现：`GapBuffer` 自行维护 char 数组及间隙；`Kmp` 自行构造前缀表；`EditorModel` 用两个 `ArrayDeque` 保存可逆编辑。逻辑读取 O(1)，插入/删除 O(d+k)，扩容另加 O(N)，KMP O(N+M)/O(M)，导出快照 O(N)，字符数和行数查询 O(1)。修改状态用历史保存点与待合并编辑判断，保存的是旧快照时回退到 O(N) 比较。历史空间 O(H)。UI 文本镜像仍会增加 O(N) 成本，不能把整次按键称为 O(1)。
 
-编辑命令使用 `EditorModel.replaceAll` 和 `EditorModel.apply`。全部替换以 KMP 扫描非重叠、区分大小写的字面命中，返回替换数，空替换词表示删除。内容变更各占一条撤销记录。定位通过 `LineIndex` 和 `clampOffset` 使用有效的 UTF-16 偏移；Markdown 标题与块锚点来自 `MdDocument`，括号与折叠候选来自共享词法快照。
+编辑命令使用 `EditorModel.replaceAll` 和 `EditorModel.apply`。全部替换以 KMP 扫描非重叠、区分大小写的字面命中，返回替换数，空替换词表示删除。内容变更各占一条撤销记录。定位通过 `LineIndex` 和 `clampOffset` 使用有效的 UTF-16 偏移；Markdown 标题与块锚点来自 `MdDocument`，括号与折叠候选来自共享词法快照。`MdDocument.isSafeLink` 统一限制预览链接协议。图片使用替代文本，空的图片标签可省略显示。
 
 构建与测试：在本目录运行 `powershell -ExecutionPolicy Bypass -File .\build.ps1`。JDK 9+ 以 `--release 8` 编译；输出 `build/editor-core.jar`。Java 21 下的 `CoreTest` 覆盖随机编辑 12,000 步、KMP 对照 6,000 组、编辑事务与文案键及边界测试。`src/test/java/txteditor/core/Benchmark.java` 可在构建后运行，10 次预热、30 次重复；原始记录见 `benchmark-results.csv`，完整测试说明见 `../editor-windows/TEST-REPORT.md`。文件路径、选择器、安全写入均由平台模块负责。
 

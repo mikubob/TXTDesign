@@ -41,6 +41,24 @@ public final class Kmp {
         return countOnly ? count : previous >= 0 ? previous : last;
     }
 
+    /** 与 replaceAll 同一套非重叠判定，返回 {首个匹配起点, 末个匹配终点, 替换次数}；无匹配时前两项为 -1。 */
+    static int[] bounds(CharSequence text, String pattern) {
+        int[] prefix = prefix(pattern);
+        int first = -1, last = -1, count = 0;
+        for (int i = 0, j = 0; i < text.length(); i++) {
+            char current = text.charAt(i);
+            while (j > 0 && current != pattern.charAt(j)) j = prefix[j - 1];
+            if (current == pattern.charAt(j)) j++;
+            if (j == pattern.length()) {
+                if (first < 0) first = i - j + 1;
+                last = i + 1;
+                count++;
+                j = 0;
+            }
+        }
+        return new int[] {first, last, count};
+    }
+
     static int replaceAll(CharSequence text, String pattern, String replacement, StringBuilder out) {
         int[] prefix = prefix(pattern);
         int count = 0, copied = 0;

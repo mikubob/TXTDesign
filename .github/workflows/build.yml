@@ -20,11 +20,30 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            editor-android/*.gradle
+            editor-android/gradle.properties
+            editor-android/gradle/wrapper/gradle-wrapper.properties
+      - name: Check package version
+        id: version
+        shell: pwsh
+        run: |
+          $gradle = Get-Content -Raw -LiteralPath editor-android/build.gradle
+          $versions = [regex]::Matches($gradle, '(?m)^[ \t]*versionName[ \t]+''([0-9]+\.[0-9]+\.[0-9]+)''[ \t]*\r?$')
+          if ($versions.Count -ne 1) { throw 'build.gradle 必须声明唯一的三段式 versionName。' }
+          $version = $versions[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "发布标签 $env:GITHUB_REF_NAME 与 versionName $version 不一致。"
+          }
+          "number=$version" >> $env:GITHUB_OUTPUT
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
       - name: Install Android SDK
         run: sdkmanager 'platforms;android-35' 'build-tools;36.0.0'
+      - name: Build and check core
+        run: ./editor-core/build.ps1
       - name: Build and check Android
         run: ./editor-android/build.ps1 -Test
       - name: Install NSIS 3.13
@@ -32,16 +51,17 @@ jobs:
         run: choco install nsis --version=3.13.0 --yes --no-progress
       - name: Build and check Windows installer
         shell: pwsh
-        run: |
-          $version = '1.8.0'
-          if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME.TrimStart('v') }
-          ./editor-windows/package.ps1 -Version $version
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.number }}
+        run: ./editor-windows/package.ps1 -Version $env:PACKAGE_VERSION
       - name: Collect packages and checksums
         shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.number }}
         run: |
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item editor-android/build/txteditor-android.apk dist/TXTDesign-android.apk
-          Copy-Item editor-windows/build/installer/*.exe dist/
+          Copy-Item -LiteralPath "editor-windows/build/installer/TXTDesign-$env:PACKAGE_VERSION-Setup-win-x64.exe" -Destination dist/
           Copy-Item editor-windows/build/txteditor-windows.jar dist/
           Get-ChildItem dist -File | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()

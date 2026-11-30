@@ -35,10 +35,15 @@ final class EditorViewModel extends ViewModel {
     final EditorModel core = new EditorModel();
     private final Context app;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    /** Markdown 解析单独排队：大文档解析不能挡住文件保存与草稿落盘。 */
+    private final ExecutorService parse = Executors.newSingleThreadExecutor();
+    private volatile int latestPreview;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final File draftFile, recoveryFile, recentFile;
+    /** 最近打开的内存快照：菜单直接读它，读盘与写盘都在 io 线程，主线程不再碰文件。 */
+    private final java.util.List<RecentFiles.Entry> recents = new java.util.ArrayList<RecentFiles.Entry>();
     Runnable observer;
-    boolean busy, search, saveFailed;
+    boolean busy, search, saveFailed, lineNumbers;
     LanguageId language = LanguageId.PLAIN;
     int viewMode = SOURCE;
     String name = LanguageId.PLAIN.defaultFileName(), uri = "", saved = "", pattern = "", replacement = "", message = "";
@@ -60,15 +65,26 @@ final class EditorViewModel extends ViewModel {
         recentFile = new File(app.getFilesDir(), RecentFiles.NAME);
         busy = true;
         io.execute(() -> {
+            // 最近文件与草稿在同一次后台任务里读，主线程只在切回来时拿快照。
+            final java.util.List<RecentFiles.Entry> loadedRecents = RecentFiles.read(recentFile);
             DraftFormat.Decoded result = null; String error = "";
             File candidate = Math.max(recoveryFile.lastModified(), new File(recoveryFile + ".bak").lastModified())
                     > Math.max(draftFile.lastModified(), new File(draftFile + ".bak").lastModified()) ? recoveryFile : draftFile;
             if (candidate.exists() || new File(candidate + ".bak").exists()) {
                 try { result = DraftStore.read(candidate); }
-                catch (Exception failure) { error = app.getString(R.string.draft_read_failed, detail(failure)); }
+                catch (IOException failure) {
+                    error = app.getString(R.string.draft_read_failed, detail(failure));
+                    if (candidate.equals(recoveryFile) && (draftFile.exists() || new File(draftFile + ".bak").exists())) {
+                        try { result = DraftStore.read(draftFile); }
+                        catch (IOException draftFailure) {
+                            error += "\n" + app.getString(R.string.draft_read_failed, detail(draftFailure));
+                        }
+                    }
+                }
             }
             final DraftFormat.Decoded restored = result; final String problem = error;
             main.post(() -> {
+                recents.clear(); recents.addAll(loadedRecents);
                 if (restored != null) {
                     SessionSnapshot draft = restored.snapshot;
                     core.load(draft.text); core.markSaved(draft.savedText); saved = draft.savedText;
@@ -78,7 +94,7 @@ final class EditorViewModel extends ViewModel {
                     replacement = draft.replacement; search = draft.searchOpen; scroll = draft.scroll;
                     language = LanguageId.parse(draft.language);
                     viewMode = language == LanguageId.MARKDOWN && draft.viewMode == PREVIEW ? PREVIEW : SOURCE;
-                    message = app.getString(R.string.draft_restored);
+                    message = app.getString(R.string.draft_restored) + (problem.isEmpty() ? "" : "\n" + problem);
                 } else message = problem;
                 documentVersion++; textVersion++; busy = false; notifyChange();
             });
@@ -112,15 +128,24 @@ final class EditorViewModel extends ViewModel {
         });
     }
 
+    /** 主线程用的只读快照；不要在返回值上做增删。 */
+    java.util.List<RecentFiles.Entry> recents() { return recents; }
+
+    /** 主线程改内存快照，写盘交给 io；拷一份再写，后续变更不会串到正在落盘的那一版。 */
+    private void persistRecents() {
+        final java.util.List<RecentFiles.Entry> copy = new java.util.ArrayList<RecentFiles.Entry>(recents);
+        io.execute(() -> RecentFiles.write(recentFile, copy));
+    }
+
     void rememberPosition() {
         if (uri.isEmpty()) return;
-        String target = uri;
-        int caret = core.getSelectionEnd(), top = positionTop;
-        io.execute(() -> RecentFiles.remember(recentFile, target, caret, top));
+        if (!RecentFiles.remember(recents, uri, core.getSelectionEnd(), positionTop)) return;
+        persistRecents();
     }
 
     /** 类型决定默认后缀与高亮语言，草稿随新建一起写入。 */
     void newDocument(LanguageId type) {
+        if (busy) return;
         rememberPosition();
         language = type;
         core.load(""); saved = ""; uri = ""; fingerprint = ""; name = type.defaultFileName(); scroll = positionTop = 0; recentTop = -1; viewMode = SOURCE;
@@ -135,13 +160,17 @@ final class EditorViewModel extends ViewModel {
         busy = true; notifyChange();
         io.execute(() -> {
             try {
+                // 先看提供者声明的字节数：能提前拒绝就不用把 100 MB 整段读进内存再判超限。
+                long declared = declaredSize(target);
+                if (declared > TextCodec.FILE_LIMIT_BYTES) throw new TooLarge(TextKeys.of(TextKeys.TOO_LARGE_REFUSED, "16 MiB"));
                 String text;
                 MessageDigest checksum = sha256();
                 try (InputStream in = app.getContentResolver().openInputStream(target)) {
                     if (in == null) throw new IOException(app.getString(R.string.cannot_read_file));
-                    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                    ByteArrayOutputStream bytes = new ByteArrayOutputStream(declared > 0 ? (int) declared : 8192);
                     byte[] buffer = new byte[8192]; int count;
                     while ((count = in.read(buffer)) != -1) {
+                        // 声明值可能缺失或撒谎，流式上限检查保留作兜底。
                         if (bytes.size() + count > TextCodec.FILE_LIMIT_BYTES)
                             throw new TooLarge(TextKeys.of(TextKeys.TOO_LARGE_REFUSED, "16 MiB"));
                         bytes.write(buffer, 0, count);
@@ -153,8 +182,9 @@ final class EditorViewModel extends ViewModel {
                 String filename = displayName(target);
                 // 后缀优先，MIME 与首行兜底：SAF 对 .java/.c 常报 application/octet-stream。
                 LanguageId detected = LanguageId.detect(filename, mime(target), text);
-                RecentFiles.Entry recent = RecentFiles.add(recentFile, target.toString(), filename);
                 main.post(() -> {
+                    RecentFiles.Entry recent = RecentFiles.add(recents, target.toString(), filename);
+                    persistRecents();
                     core.load(text); saved = text; uri = target.toString(); fingerprint = baseline; name = filename;
                     int caret = core.clampOffset(recent.caret);
                     core.setSelection(caret, caret);
@@ -210,9 +240,10 @@ final class EditorViewModel extends ViewModel {
                 }
                 String filename = target.toString().equals(previous) ? draft.fileName : displayName(target);
                 String written = encodeFingerprint(sha256().digest(bytes));
-                RecentFiles.add(recentFile, target.toString(), filename);
-                RecentFiles.remember(recentFile, target.toString(), draft.selectionEnd, top);
                 main.post(() -> {
+                    RecentFiles.add(recents, target.toString(), filename);
+                    RecentFiles.remember(recents, target.toString(), draft.selectionEnd, top);
+                    persistRecents();
                     core.markSaved(draft.text); saved = draft.text; uri = target.toString(); name = filename;
                     fingerprint = written;
                     if (!uri.equals(previous)) {
@@ -264,12 +295,30 @@ final class EditorViewModel extends ViewModel {
         catch (RuntimeException ignored) { return null; }
     }
 
-    /** 后台解析 Markdown 块；结果只在文档没换过时回调。 */
-    void preview(String text, Consumer<MdDocument> sink) {
-        final int version = documentVersion;
-        io.execute(() -> {
+    /** 提供者声明的字节数；未知（无 SIZE 列或读不到）时返回 -1，交给流式检查兜底。 */
+    private long declaredSize(Uri target) {
+        try (Cursor cursor = app.getContentResolver().query(target, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getLong(0);
+        } catch (RuntimeException ignored) { /* 有些提供者不支持 SIZE 列，直接退回流式上限。 */ }
+        return -1;
+    }
+
+    /** 大纲与预览共用解析线程，独立请求避免取消正等待回填的预览。 */
+    void outline(String text, Consumer<MdDocument> sink) {
+        final int version = textVersion;
+        parse.execute(() -> {
             MdDocument document = MdParser.parse(text);
-            main.post(() -> { if (version == documentVersion) sink.accept(document); });
+            main.post(() -> { if (version == textVersion) sink.accept(document); });
+        });
+    }
+
+    /** 后台解析 Markdown 块；排队期间已有更新请求的旧任务直接跳过，结果只在文档没换过时回调。 */
+    void preview(String text, Consumer<MdDocument> sink) {
+        final int version = documentVersion, request = ++latestPreview;
+        parse.execute(() -> {
+            if (request != latestPreview) return;
+            MdDocument document = MdParser.parse(text);
+            main.post(() -> { if (version == documentVersion && request == latestPreview) sink.accept(document); });
         });
     }
 
@@ -286,5 +335,5 @@ final class EditorViewModel extends ViewModel {
         return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
     }
 
-    @Override protected void onCleared() { main.removeCallbacks(delayedDraft); io.shutdown(); }
+    @Override protected void onCleared() { main.removeCallbacks(delayedDraft); io.shutdown(); parse.shutdown(); }
 }
