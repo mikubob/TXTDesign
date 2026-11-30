@@ -5,7 +5,6 @@ import java.awt.Shape;
 import javax.swing.text.Element;
 import javax.swing.text.ParagraphView;
 import javax.swing.text.StyledEditorKit;
-import javax.swing.text.View;
 import javax.swing.text.ViewFactory;
 
 /** 让被折叠的段落在布局中占零高度，文档仍保留完整源码。 */

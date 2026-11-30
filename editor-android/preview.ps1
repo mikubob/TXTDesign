@@ -4,7 +4,7 @@ if (!$Sdk) { $Sdk = $env:ANDROID_SDK_ROOT }
 if (!$Sdk) { $Sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
 if (!$Serial.StartsWith('emulator-')) { throw '界面预览只在测试模拟器上执行，会替换其草稿和显示设置。' }
 $adb = Join-Path $Sdk 'platform-tools\adb.exe'
-$previews = Join-Path $PSScriptRoot 'previews'
+$previews = Join-Path $PSScriptRoot 'build/previews'
 New-Item -ItemType Directory -Force $previews | Out-Null
 function Run-Adb([string[]]$Arguments) {
     # adb pull 把 "1 file pulled" 写到 stderr，Stop 模式会当致命错误；真实失败靠退出码判断。
@@ -16,10 +16,10 @@ function Capture([string]$Name, [string]$Search = 'false', [string]$Keyboard = '
     Run-Adb @('shell', 'am', 'force-stop', 'txteditor.android')
     Start-Sleep -Milliseconds 700
     $output = & $adb -s $Serial shell am instrument -w -e preview $Name -e search $Search -e keyboard $Keyboard txteditor.android.tests/txteditor.android.DeviceTests
-    $output | Tee-Object -FilePath (Join-Path $previews "$Name.txt")
     $result = $LASTEXITCODE
-    Run-Adb @('pull', "/sdcard/Android/data/txteditor.android/files/previews/$Name.png", (Join-Path $previews "$Name.png"))
+    $output | Tee-Object -FilePath (Join-Path $previews "$Name.txt")
     if ($result -ne 0 -or ($output -join [Environment]::NewLine) -notmatch 'DeviceTests passed:') { throw "界面检查失败：$Name" }
+    Run-Adb @('pull', "/sdcard/Android/data/txteditor.android/files/previews/$Name.png", (Join-Path $previews "$Name.png"))
 }
 $font = (& $adb -s $Serial shell settings get system font_scale).Trim()
 $rotation = (& $adb -s $Serial shell settings get system user_rotation).Trim()
