@@ -18,6 +18,7 @@ import android.view.View;
 import android.view.animation.OvershootInterpolator;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.shape.ShapeAppearanceModel;
+import com.google.android.material.textfield.TextInputLayout;
 import txteditor.core.TextKeys;
 
 /**
@@ -59,19 +60,26 @@ final class EditorAppearance {
     private final Drawable[] original;
     private final MaterialButton[] buttons;
     private final ButtonStyle[] originalButtons;
+    private final TextInputLayout[] inputs;
+    private final InputStyle[] originalInputs;
     private final float density;
     private final boolean dark;
     private Style applied = Style.CLASSIC;
 
-    EditorAppearance(View[] surfaces, MaterialButton[] buttons) {
+    EditorAppearance(View[] surfaces, MaterialButton[] buttons, TextInputLayout[] inputs) {
         this.surfaces = surfaces;
         this.buttons = buttons;
+        this.inputs = inputs;
         original = new Drawable[surfaces.length];
         for (int i = 0; i < surfaces.length; i++) original[i] = surfaces[i].getBackground();
         originalButtons = new ButtonStyle[buttons.length];
         for (int i = 0; i < buttons.length; i++) {
             originalButtons[i] = new ButtonStyle(buttons[i]);
             installPressMotion(buttons[i]);
+        }
+        originalInputs = new InputStyle[inputs.length];
+        for (int i = 0; i < inputs.length; i++) {
+            originalInputs[i] = new InputStyle(inputs[i]);
         }
         density = surfaces[0].getResources().getDisplayMetrics().density;
         dark = (surfaces[0].getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
@@ -107,6 +115,7 @@ final class EditorAppearance {
         if (style == Style.CLASSIC) {
             for (int i = 0; i < surfaces.length; i++) setSurface(surfaces[i], original[i]);
             for (int i = 0; i < buttons.length; i++) originalButtons[i].restore(buttons[i]);
+            for (int i = 0; i < inputs.length; i++) originalInputs[i].restore(inputs[i]);
             return;
         }
         int base = dark ? style.darkBase : style.lightBase;
@@ -114,6 +123,7 @@ final class EditorAppearance {
         int accent = dark ? style.darkAccent : style.lightAccent;
         int border = mix(base, accent, 0.46f);
         int ink = dark ? 0xffe5ecf6 : 0xff172033;
+        int mutedInk = mix(ink, base, 0.42f);
         setSurface(surfaces[0], new ColorDrawable(base));
         setSurface(surfaces[1], new ChromeDrawable(style, false, base, surface, border, accent, dark, density));
         setSurface(surfaces[2], new ColorDrawable(base));
@@ -121,7 +131,26 @@ final class EditorAppearance {
         setSurface(surfaces[4], new ColorDrawable(surface));
         setSurface(surfaces[5], new ChromeDrawable(style, false, base, surface, border, accent, dark, density));
         setSurface(surfaces[6], new ChromeDrawable(style, false, style == Style.STICKY ? surface : base, surface, border, accent, dark, density));
-        setSurface(surfaces[7], new ChromeDrawable(style, false, base, surface, border, accent, dark, density));
+        // 状态栏仅保留轻盈顶边分割线，避免复古 3D 凸边或粗黑框挤压单行统计文字。
+        setSurface(surfaces[7], new TopLineDrawable(base, style == Style.TACTILE ? (dark ? 0xff0e100c : 0xff272b22) : border, density));
+        int inputStrokeRest = style == Style.TACTILE ? (dark ? 0xff0e100c : 0xff272b22) : border;
+        ColorStateList inputStroke = new ColorStateList(
+                new int[][] {{android.R.attr.state_focused}, {-android.R.attr.state_enabled}, {}},
+                new int[] {accent, withAlpha(inputStrokeRest, 120), inputStrokeRest});
+        float inputRadius = px(style.radius);
+        for (TextInputLayout input : inputs) {
+            input.setBoxCornerRadii(inputRadius, inputRadius, inputRadius, inputRadius);
+            input.setBoxBackgroundColor(surface);
+            input.setBoxStrokeColorStateList(inputStroke);
+            input.setBoxStrokeWidth(px(style.line));
+            input.setBoxStrokeWidthFocused(px(Math.max(2, style.line)));
+            input.setEndIconTintList(ColorStateList.valueOf(mutedInk));
+            input.setDefaultHintTextColor(ColorStateList.valueOf(mutedInk));
+            if (input.getEditText() != null) {
+                input.getEditText().setTextColor(ink);
+                input.getEditText().setHintTextColor(mutedInk);
+            }
+        }
         for (MaterialButton button : buttons) {
             boolean mode = button.getId() == R.id.mode_source || button.getId() == R.id.mode_preview;
             boolean primary = button.getId() == R.id.save;
@@ -336,6 +365,64 @@ final class EditorAppearance {
 
     private static int withAlpha(int color, int alpha) {
         return Color.argb(Math.max(0, Math.min(255, alpha)), Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    private static final class TopLineDrawable extends Drawable {
+        private final int fill, line;
+        private final float d;
+        private final Paint paint = new Paint();
+
+        TopLineDrawable(int fill, int line, float density) {
+            this.fill = fill;
+            this.line = line;
+            this.d = density;
+        }
+
+        @Override public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            paint.setColor(fill);
+            canvas.drawRect(b, paint);
+            paint.setColor(line);
+            canvas.drawRect(b.left, b.top, b.right, b.top + Math.max(1f, d), paint);
+        }
+
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(ColorFilter colorFilter) { }
+        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+    }
+
+    private static final class InputStyle {
+        private final float tl, tr, br, bl;
+        private final int bg, strokeWidth, strokeWidthFocused, boxStrokeColor;
+        private final ColorStateList hint, textColors, hintColors;
+
+        InputStyle(TextInputLayout input) {
+            tl = input.getBoxCornerRadiusTopStart();
+            tr = input.getBoxCornerRadiusTopEnd();
+            br = input.getBoxCornerRadiusBottomEnd();
+            bl = input.getBoxCornerRadiusBottomStart();
+            bg = input.getBoxBackgroundColor();
+            boxStrokeColor = input.getBoxStrokeColor();
+            strokeWidth = input.getBoxStrokeWidth();
+            strokeWidthFocused = input.getBoxStrokeWidthFocused();
+            hint = input.getDefaultHintTextColor();
+            textColors = input.getEditText() != null ? input.getEditText().getTextColors() : null;
+            hintColors = input.getEditText() != null ? input.getEditText().getHintTextColors() : null;
+        }
+
+        void restore(TextInputLayout input) {
+            input.setBoxCornerRadii(tl, tr, br, bl);
+            input.setBoxBackgroundColor(bg);
+            input.setBoxStrokeColor(boxStrokeColor);
+            input.setBoxStrokeWidth(strokeWidth);
+            input.setBoxStrokeWidthFocused(strokeWidthFocused);
+            if (hint != null) input.setDefaultHintTextColor(hint);
+            if (input.getEditText() != null) {
+                if (textColors != null) input.getEditText().setTextColor(textColors);
+                if (hintColors != null) input.getEditText().setHintTextColor(hintColors);
+            }
+        }
     }
 
     private static final class ButtonStyle {

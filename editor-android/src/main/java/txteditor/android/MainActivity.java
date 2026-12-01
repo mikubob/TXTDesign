@@ -20,6 +20,7 @@ import android.widget.Toast;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.core.view.ViewCompat;
@@ -36,14 +37,16 @@ import txteditor.core.text.LanguageId;
 public final class MainActivity extends AppCompatActivity {
     private static final int PICK_OPEN = 10, PICK_SAVE = 11;
     /** refresh() 每帧都会禁用/启用一批控件；onCreate 里一次性解析，避免每次都走一遍 View 树。 */
-    private static final int[] CONTROL_IDS = {R.id.save, R.id.files, R.id.search_toggle, R.id.close_search,
+    private static final int[] CONTROL_IDS = {R.id.save, R.id.files, R.id.search_toggle, R.id.theme_toggle, R.id.close_search,
             R.id.replace_toggle, R.id.find_next, R.id.find_previous, R.id.replace_one, R.id.replace_all,
             R.id.pattern, R.id.replacement, R.id.editor, R.id.mode_source, R.id.mode_preview};
     private EditorViewModel state;
     private EditorAppearance appearance;
     private EditorAppearance.Style editorStyle;
-    private MaterialButton outlineButton;
+    private MaterialButton outlineButton, themeToggle;
     private static final String STYLE_PREF = "editorStyle";
+    private static final String THEME_PREF = "themeMode";
+    private String themeMode = "system";
     private boolean classicLightStatus, classicLightNavigation;
     private CoreEditText editor;
     private EditText pattern, replacement;
@@ -70,6 +73,11 @@ public final class MainActivity extends AppCompatActivity {
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        themeMode = getPreferences(MODE_PRIVATE).getString(THEME_PREF, "system");
+        int wantNight = nightModeFor(themeMode);
+        if (AppCompatDelegate.getDefaultNightMode() != wantNight) {
+            AppCompatDelegate.setDefaultNightMode(wantNight);
+        }
         state = new ViewModelProvider(this, new ViewModelProvider.Factory() {
             @Override public <T extends ViewModel> T create(Class<T> type) {
                 return type.cast(new EditorViewModel(getApplicationContext()));
@@ -120,11 +128,16 @@ public final class MainActivity extends AppCompatActivity {
         outlineButton.setContentDescription(TextKeys.OUTLINE);
         outlineButton.setTooltipText(TextKeys.OUTLINE);
         outlineButton.setOnClickListener(v -> showOutline());
+        themeToggle = findViewById(R.id.theme_toggle);
+        themeToggle.setIconResource(isNightActive() ? R.drawable.ic_sun : R.drawable.ic_moon);
+        themeToggle.setOnClickListener(v -> setThemeMode(isNightActive() ? "light" : "dark"));
         appearance = new EditorAppearance(new View[] {root, toolbar, workspace, editor, previewView, editActions,
                 searchPanel, status, modeGroup}, new MaterialButton[] {saveButton, findViewById(R.id.files),
-                findViewById(R.id.undo), findViewById(R.id.redo), findViewById(R.id.search_toggle), outlineButton,
-                findViewById(R.id.mode_source), previewButton, findPrevious, findNext,
-                findViewById(R.id.close_search), replaceToggle, replaceOne, replaceAll});
+                findViewById(R.id.undo), findViewById(R.id.redo), findViewById(R.id.search_toggle), themeToggle,
+                outlineButton, findViewById(R.id.mode_source), previewButton, findPrevious, findNext,
+                findViewById(R.id.close_search), replaceToggle, replaceOne, replaceAll},
+                new com.google.android.material.textfield.TextInputLayout[] {
+                        findViewById(R.id.pattern_layout), findViewById(R.id.replacement_layout)});
         applyStyle(EditorAppearance.Style.read(getPreferences(MODE_PRIVATE).getString(STYLE_PREF, null)));
         modeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (settingMode || !isChecked) return;
@@ -161,6 +174,7 @@ public final class MainActivity extends AppCompatActivity {
         replaceToggle.setOnClickListener(v -> {
             if (workspace.isLaidOut()) android.transition.TransitionManager.beginDelayedTransition((android.view.ViewGroup) workspace);
             replacing = !replacing;
+            fittedWidth = -1;
             refresh();
         });
         findNext.setOnClickListener(v -> find(false));
@@ -320,6 +334,8 @@ public final class MainActivity extends AppCompatActivity {
         modeGroup.setVisibility(markdown ? View.VISIBLE : View.GONE);
         editHistory.setVisibility(markdown && fittedWidth > 0
                 && fittedWidth < 336 * getResources().getDisplayMetrics().density ? View.GONE : View.VISIBLE);
+        themeToggle.setVisibility(markdown && fittedWidth > 0
+                && fittedWidth < 360 * getResources().getDisplayMetrics().density ? View.GONE : View.VISIBLE);
         preview.update(live);
         searchPanel.setVisibility(state.search ? View.VISIBLE : View.GONE);
         int checked = live ? R.id.mode_preview : R.id.mode_source;
@@ -383,6 +399,7 @@ public final class MainActivity extends AppCompatActivity {
     private void showSearch(boolean show) {
         if (show && editor.getVisibility() == View.GONE) setMode(false);
         editor.sync(true); state.search = show;
+        fittedWidth = -1;
         if (!show) {
             editor.requestFocus();
             ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(editor.getWindowToken(), 0);
@@ -456,9 +473,23 @@ public final class MainActivity extends AppCompatActivity {
         int panelWidth = dockSearch ? Math.min(Math.round(320 * density), (int) (width * 0.45f)) : LinearLayout.LayoutParams.MATCH_PARENT;
         int sourceHeight = Math.max(Math.round((imeVisible && fontScale > 1.3f ? 124 : 104) * density),
                 2 * editor.getLineHeight() + editor.getTotalPaddingTop() + editor.getTotalPaddingBottom());
-        int panelHeight = dockSearch ? LinearLayout.LayoutParams.MATCH_PARENT : Math.min(content,
-                Math.max(Math.round(48 * density), workspaceHeight - sourceHeight));
-        if (panelHeight != 0 && (searchPanel.getLayoutParams().width != panelWidth || searchPanel.getLayoutParams().height != panelHeight)) {
+        int panelHeight;
+        if (dockSearch) {
+            panelHeight = LinearLayout.LayoutParams.MATCH_PARENT;
+        } else if (!visible || workspaceHeight <= 0) {
+            panelHeight = LinearLayout.LayoutParams.WRAP_CONTENT;
+        } else {
+            // 始终按实际宽度测量查找内容真实高度，避免初次展开或键盘弹起时把高度锁死在 48dp 导致按钮/输入框截断。
+            searchContent.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int desiredContent = searchContent.getMeasuredHeight();
+            fittedContent = desiredContent;
+            int maxPanelHeight = Math.max(Math.round(56 * density), workspaceHeight - sourceHeight);
+            panelHeight = (desiredContent <= 0 || desiredContent <= maxPanelHeight)
+                    ? LinearLayout.LayoutParams.WRAP_CONTENT : maxPanelHeight;
+        }
+        if (searchPanel.getLayoutParams().width != panelWidth || searchPanel.getLayoutParams().height != panelHeight) {
             android.view.ViewGroup.LayoutParams params = searchPanel.getLayoutParams();
             params.width = panelWidth; params.height = panelHeight; searchPanel.setLayoutParams(params);
         }
@@ -516,6 +547,35 @@ public final class MainActivity extends AppCompatActivity {
         outlineButton.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
+    private boolean isNightActive() {
+        return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private static int nightModeFor(String mode) {
+        if ("light".equals(mode)) return AppCompatDelegate.MODE_NIGHT_NO;
+        if ("dark".equals(mode)) return AppCompatDelegate.MODE_NIGHT_YES;
+        return AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+    }
+
+    private void setThemeMode(String mode) {
+        themeMode = mode;
+        getPreferences(MODE_PRIVATE).edit().putString(THEME_PREF, mode).apply();
+        AppCompatDelegate.setDefaultNightMode(nightModeFor(mode));
+    }
+
+    private void chooseThemeMode() {
+        final String[] modes = {"system", "light", "dark"};
+        String[] labels = {getString(R.string.theme_system), getString(R.string.theme_light), getString(R.string.theme_dark)};
+        int selected = "light".equals(themeMode) ? 1 : "dark".equals(themeMode) ? 2 : 0;
+        showDialog(new MaterialAlertDialogBuilder(this).setTitle(R.string.theme_mode)
+                .setSingleChoiceItems(labels, selected, (dialog, index) -> {
+                    dialog.dismiss();
+                    if (!modes[index].equals(themeMode)) setThemeMode(modes[index]);
+                })
+                .setNegativeButton(android.R.string.cancel, null));
+    }
+
     private void chooseStyle() {
         EditorAppearance.Style[] styles = EditorAppearance.Style.values();
         String[] titles = new String[styles.length];
@@ -553,6 +613,7 @@ public final class MainActivity extends AppCompatActivity {
         }
         menu.getMenu().add(0, 14, 8, R.string.document_info);
         menu.getMenu().add(0, 15, 8, TextKeys.UI_STYLE);
+        menu.getMenu().add(0, 16, 8, R.string.theme_mode);
         if (editActions.getVisibility() == View.GONE || editHistory.getVisibility() == View.GONE) {
             if (editor.getVisibility() == View.VISIBLE) {
                 menu.getMenu().add(0, 5, 5, R.string.undo).setEnabled(state.core.canUndo());
@@ -591,6 +652,7 @@ public final class MainActivity extends AppCompatActivity {
                 case 11: showOutline(); break;
                 case 12: state.lineNumbers = !state.lineNumbers; editor.setLineNumbers(state.lineNumbers); break;
                 case 15: chooseStyle(); break;
+                case 16: chooseThemeMode(); break;
                 case 14:
                     showDialog(new MaterialAlertDialogBuilder(this).setTitle(R.string.document_info)
                             .setMessage(state.name + "\n" + state.language.title + "\n" + documentStats()

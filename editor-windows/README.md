@@ -13,7 +13,7 @@ java -jar .\build\txteditor-windows.jar
 
 也可双击 `run.cmd`。最终 JAR 已包含共享核心、FlatLaf 类、资源、原生库和 Apache-2.0 许可；复制单个 JAR 到有 Java 的电脑即可启动，无需配置第三方 classpath。原生库正常由 FlatLaf 解压到临时目录；有执行限制的机器可能无法使用原生窗口装饰，见官方[原生库分发说明](https://www.formdev.com/flatlaf/native-libraries/)。
 
-[GitHub Releases](https://github.com/mikubob/TXTDesign/releases/latest) 提供 Windows 10/11 x64 的 NSIS 简体中文安装向导，自带 Temurin Java 21。安装范围是当前用户，可以选择目录，创建开始菜单和桌面快捷方式。覆盖安装前请保存文档并关闭 TXTDesign。构建使用 Temurin JDK 21 x64 和 NSIS 3.13，运行 `powershell -ExecutionPolicy Bypass -File .\package.ps1 -Version 1.11.0`，产物位于 `build/installer/TXTDesign-1.11.0-Setup-win-x64.exe`。NSIS 安装在默认位置时可直接运行脚本，自定义位置可传 `-Nsis` 指定编译器。安装器未使用商业代码签名证书，运行时包含 `java.desktop` 和 `java.logging`。
+[GitHub Releases](https://github.com/mikubob/TXTDesign/releases/latest) 提供 Windows 10/11 x64 的 NSIS 简体中文安装向导，自带 Temurin Java 21。安装范围是当前用户，可以选择目录，创建开始菜单和桌面快捷方式。覆盖安装前请保存文档并关闭 TXTDesign。构建使用 Temurin JDK 21 x64 和 NSIS 3.13，运行 `powershell -ExecutionPolicy Bypass -File .\package.ps1 -Version 1.12.0`，产物位于 `build/installer/TXTDesign-1.12.0-Setup-win-x64.exe`。NSIS 安装在默认位置时可直接运行脚本，自定义位置可传 `-Nsis` 指定编译器。安装器未使用商业代码签名证书，运行时包含 `java.desktop` 和 `java.logging`。
 
 从 v1.6.0 或更早的旧安装器迁移时，关闭应用后通过 Windows「已安装的应用」卸载旧版，再安装新版。草稿、主题和最近文件继续读取当前用户的会话目录。
 

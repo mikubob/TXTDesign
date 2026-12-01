@@ -30,11 +30,13 @@
         <item name="android:layout_height">48dp</item>
         <item name="android:minWidth">48dp</item>
         <item name="android:minHeight">48dp</item>
-        <item name="android:padding">12dp</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:insetTop">4dp</item>
+        <item name="android:insetBottom">4dp</item>
+        <item name="android:insetLeft">2dp</item>
+        <item name="android:insetRight">2dp</item>
         <item name="iconPadding">0dp</item>
-        <item name="iconSize">24dp</item>
+        <item name="iconSize">22dp</item>
         <item name="iconGravity">textStart</item>
         <item name="iconTint">@color/icon_tint</item>
     </style>
@@ -45,7 +47,7 @@
         <item name="android:minWidth">84dp</item>
         <item name="android:paddingLeft">12dp</item>
         <item name="android:paddingRight">12dp</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
+        <item name="android:insetTop">4dp</item>
+        <item name="android:insetBottom">4dp</item>
     </style>
 </resources>

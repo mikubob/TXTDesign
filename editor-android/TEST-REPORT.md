@@ -1,5 +1,11 @@
 # Android 验证记录
 
+## 2026-12-01 v1.12.0 移动端对齐、暗色模式与查找栏截断修复
+
+- `powershell -ExecutionPolicy Bypass -File .\editor-android\build.ps1 -Test` 通过。`assembleRelease`（R8 混淆与资源裁剪）构建成功，AdapterTest 7,676 项通过，`lintDebug` 通过，APK v2 签名校验通过。
+- 修复 `fitSearchPanel()` 实时测量查找内容高度并在空间充足时使用 `WRAP_CONTENT`、统一全端按钮 40dp 视觉高度（保留 48dp 触区）与输入框多风格配色/圆角、状态栏改用轻盈顶边分割线，并新增底部一键深浅切换与「更多 → 深浅主题（跟随系统 / 浅色 / 深色）」。
+- 本轮未连接实体机或模拟器运行 `device-test.ps1` 与真机截图，也未实测真人中文输入法。
+
 ## 2026-12-01 七款原生界面风格
 
 - `powershell -ExecutionPolicy Bypass -File .\editor-android\build.ps1 -Test` 通过。AdapterTest 7,676 项，Lint 0 错误、8 警告，APK v2 签名校验通过。调试 APK 与测试 APK 也通过构建。
