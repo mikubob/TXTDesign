@@ -13,15 +13,17 @@ import javax.swing.UIManager;
 final class EditorIcon extends FlatAbstractIcon {
     enum Kind { NEW, OPEN, SAVE, UNDO, REDO, SEARCH, CLOSE, THEME, PREVIEW, OUTLINE, STYLE, CHEVRON_DOWN, SUN, MOON }
     private final Kind kind;
+    private final int size;
 
     EditorIcon(Kind kind) { this(kind, 16); }
 
-    EditorIcon(Kind kind, int size) { super(size, size, null); this.kind = kind; }
+    EditorIcon(Kind kind, int size) { super(size, size, null); this.kind = kind; this.size = size; }
 
     @Override protected void paintIcon(Component c, Graphics2D g) {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-        double scale = getIconWidth() / 20.0;
+        // FlatAbstractIcon 已对 Graphics2D 施加 UIScale，此处必须按逻辑尺寸 size 缩放，避免高 DPI 下二次放大。
+        double scale = size / 20.0;
         if (scale != 1.0) g.scale(scale, scale);
         g.setColor(c.isEnabled() ? c.getForeground() : UIManager.getColor("Label.disabledForeground"));
         g.setStroke(new BasicStroke(1.55f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));

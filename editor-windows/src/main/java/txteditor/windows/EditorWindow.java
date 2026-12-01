@@ -240,8 +240,8 @@ public final class EditorWindow extends JFrame {
         toolbar.add(save); toolbar.add(Box.createHorizontalStrut(UIScale.scale(10)));
         JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
         separator.setAlignmentY(Component.CENTER_ALIGNMENT);
-        separator.setPreferredSize(UIScale.scale(new Dimension(1, 20)));
-        separator.setMaximumSize(UIScale.scale(new Dimension(1, 20))); toolbar.add(separator);
+        separator.setPreferredSize(UIScale.scale(new Dimension(3, 20)));
+        separator.setMaximumSize(UIScale.scale(new Dimension(3, 20))); toolbar.add(separator);
         toolbar.add(Box.createHorizontalStrut(UIScale.scale(10)));
         toolbar.add(styledButton(undoAction, UNDO, true, StyleChrome.Role.ICON).position(StyleChrome.Position.LEFT));
         toolbar.add(styledButton(redoAction, REDO, true, StyleChrome.Role.ICON).position(StyleChrome.Position.RIGHT));
@@ -267,8 +267,8 @@ public final class EditorWindow extends JFrame {
         toolbar.add(Box.createHorizontalStrut(UIScale.scale(8)));
         JSeparator rightSep = new JSeparator(SwingConstants.VERTICAL);
         rightSep.setAlignmentY(Component.CENTER_ALIGNMENT);
-        rightSep.setPreferredSize(UIScale.scale(new Dimension(1, 20)));
-        rightSep.setMaximumSize(UIScale.scale(new Dimension(1, 20))); toolbar.add(rightSep);
+        rightSep.setPreferredSize(UIScale.scale(new Dimension(3, 20)));
+        rightSep.setMaximumSize(UIScale.scale(new Dimension(3, 20))); toolbar.add(rightSep);
         toolbar.add(Box.createHorizontalStrut(UIScale.scale(8)));
 
         // 快捷界面风格选择器（带色卡圆点，点一下直达全部八款风格）

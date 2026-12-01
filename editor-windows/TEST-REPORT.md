@@ -2,9 +2,9 @@
 
 ## 2026-12-01 v1.11.0 按钮圆角与工具栏对齐修复
 
-- `powershell -ExecutionPolicy Bypass -File .\editor-windows\build.ps1 -GuiTest` 通过。CoreTest 48,585 项、TextTest 8,045 项、DesktopTest 301 项、125% GuiTest 1,731 项。用 `-Dflatlaf.uiScale=1.5` 重跑 GuiTest，150% 同样通过 1,731 项。
+- `powershell -ExecutionPolicy Bypass -File .\editor-windows\build.ps1 -GuiTest` 通过。CoreTest 48,585 项、TextTest 8,045 项、DesktopTest 301 项、125% GuiTest 1,739 项。用 `-Dflatlaf.uiScale=1.5` 重跑 GuiTest，150% 同样通过 1,739 项。
 - 新增 `checkToolbarAlignment()`，在浅色与深色下的全部八款风格中逐一断言：工具栏内所有可见按钮高度与纵坐标一致、「打开 / 最近文件」和「撤销 / 重做」组合按钮零缝隙拼接且等高、撤销与重做等宽。
-- 实测检查 `build/preview-style-*.png` 与 `build/preview-dark.png`，确认大圆角改用三次贝塞尔圆弧后无外鼓歪曲、纸本主按钮与深浅切换按钮无重叠/戳边线条、月亮图标居中、查找栏按钮等高对齐。真人输入法未实测。
+- 实测检查 125% 与 150% 下的 `build/preview-style-*.png`、`build/preview-light-compact.png` 与 `build/preview-markdown-search.png`，确认大圆角三次贝塞尔无歪曲、高 DPI 矢量图标不再二次放大、工具栏分隔线清晰可见、窄窗风格按钮呈正圆、复古机械台文字与 LED 垂直居中、查找栏按钮与输入框中线对齐且关闭按钮方正。真人输入法未实测。
 
 ## 2026-12-01 七款原生界面风格
 

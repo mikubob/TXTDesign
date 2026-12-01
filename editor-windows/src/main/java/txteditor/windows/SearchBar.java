@@ -4,6 +4,7 @@ import com.formdev.flatlaf.util.UIScale;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.Dimension;
+import java.awt.GridBagLayout;
 import javax.swing.*;
 import txteditor.core.TextKeys;
 
@@ -33,14 +34,14 @@ final class SearchBar extends JPanel {
         navGroup.add(next);
         findButtons.add(navGroup);
         findButtons.add(replace); findButtons.add(close);
-        findRow.add(findButtons, BorderLayout.EAST);
+        findRow.add(centerY(findButtons), BorderLayout.EAST);
         surface(replaceRow); JLabel replaceLabel = new JLabel("替换"); replaceLabel.setLabelFor(replacement);
         replaceRow.add(replaceLabel, BorderLayout.WEST); replaceRow.add(replacement, BorderLayout.CENTER);
         JPanel replaceButtons = new JPanel(new FlowLayout(FlowLayout.TRAILING, UIScale.scale(4), 0));
         replaceButtons.setOpaque(false);
         replaceButtons.add(replaceOne);
         replaceButtons.add(replaceAll);
-        replaceRow.add(replaceButtons, BorderLayout.EAST);
+        replaceRow.add(centerY(replaceButtons), BorderLayout.EAST);
         JPanel searchRows = surface(new JPanel(new BorderLayout(0, UIScale.scale(8))));
         searchRows.add(findRow, BorderLayout.NORTH); searchRows.add(replaceRow, BorderLayout.SOUTH);
         add(searchRows, BorderLayout.CENTER); add(result, BorderLayout.SOUTH);
@@ -59,6 +60,12 @@ final class SearchBar extends JPanel {
         result.setPreferredSize(docked ? null : new Dimension(UIScale.scale(104), result.getPreferredSize().height));
         if (docked) add(result, BorderLayout.SOUTH);
         else findButtons.add(result, 0);
+    }
+
+    private static JPanel centerY(JComponent child) {
+        JPanel wrapper = surface(new JPanel(new GridBagLayout()));
+        wrapper.add(child);
+        return wrapper;
     }
 
     private static JPanel surface(JPanel panel) {

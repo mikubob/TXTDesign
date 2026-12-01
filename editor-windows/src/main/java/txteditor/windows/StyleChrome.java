@@ -130,7 +130,7 @@ final class StyleChrome {
     }
 
     private static int extraBottomLogical(EditorTheme.Style style) {
-        return style == EditorTheme.Style.TACTILE ? 3 : (style == EditorTheme.Style.RETRO ? 2 : 0);
+        return style == EditorTheme.Style.TACTILE ? 3 : 0;
     }
 
     /** 统一同一排按钮的目标高度，消除工具栏、查找栏和状态栏内的参差不齐。 */
@@ -243,13 +243,16 @@ final class StyleChrome {
             int targetH = targetHeight(role, position, style);
             int h = Math.max(d.height, targetH);
             int w = d.width;
-            if (role == Role.ICON && (getText() == null || getText().isEmpty())) {
+            boolean iconOnly = getText() == null || getText().isEmpty();
+            if (iconOnly && (role == Role.ICON || role == Role.COMPACT
+                    || (role == Role.PILL && position == Position.STANDALONE))) {
+                int iconW = getIcon() == null ? 0 : getIcon().getIconWidth();
                 if (isNarrowDropdown()) {
-                    w = Math.max(w, UIScale.scale(22));
+                    w = Math.max(iconW + UIScale.scale(8), UIScale.scale(22));
                 } else {
-                    // 独立图标按钮与撤销/重做图标组保持等宽高，避免圆角矩形被拉扁或左右不等宽。
+                    // 图标按钮与窄窗无文字胶囊按钮保持等宽高，避免拉扁或呈椭圆。
                     int square = h - UIScale.scale(extraBottomLogical(style));
-                    w = Math.max(w, square);
+                    w = Math.max(iconW + UIScale.scale(8), square);
                 }
             }
             return new Dimension(w, h);
@@ -413,8 +416,7 @@ final class StyleChrome {
         Color accent = UIManager.getColor("Component.accentColor");
         Color border = UIManager.getColor("Component.borderColor");
         Color surface = UIManager.getColor("TextPane.background");
-        int h = c.getHeight() - (style == EditorTheme.Style.TACTILE ? UIScale.scale(3)
-                : style == EditorTheme.Style.RETRO ? UIScale.scale(2) : 0);
+        int h = c.getHeight() - UIScale.scale(extraBottomLogical(style));
         if (style == EditorTheme.Style.TACTILE || style == EditorTheme.Style.PAPER) {
             float tw = UIScale.scale(22f), th = UIScale.scale(12.5f);
             float tx = UIScale.scale(8f), ty = (h - th) / 2f;
