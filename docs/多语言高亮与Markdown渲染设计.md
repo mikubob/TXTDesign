@@ -512,10 +512,10 @@ final class SyntaxPainter {
 | 类型 | 浅色 | 深色 |
 | --- | --- | --- |
 | KEYWORD | `#AF00DB` | `#C586C0` |
-| TYPE | `#267F99` | `#4EC9B0` |
+| TYPE | `#206B83` | `#4EC9B0` |
 | STRING | `#A31515` | `#CE9178` |
-| NUMBER | `#098658` | `#B5CEA8` |
-| COMMENT | `#008000`（斜体） | `#6A9955`（斜体） |
+| NUMBER | `#067249` | `#B5CEA8` |
+| COMMENT | `#007500`（斜体） | `#89B575`（斜体） |
 | ANNOTATION | `#6B6B00` | `#DCDCAA` |
 | PREPROCESSOR | `#6B6B6B` | `#9CDCFE` |
 | OPERATOR | `#000000` | `#D4D4D4` |
@@ -593,3 +593,11 @@ final class SyntaxPainter {
 - 按文件保存位置，并在最近文件入口恢复。 [PilcrowMD 用户文档](https://github.com/pilcrowmd/pilcrow)
 - 大纲由标题层级生成，预览和源码用对应内容做双向定位。 [Vditor 大纲接口](https://github.com/Vanessa219/vditor/blob/master/README_en_US.md) · [MarkEdit-preview 滚动同步说明](https://github.com/MarkEdit-app/MarkEdit-preview)
 - 行号只绘制可见行，括号与折叠基于词法 token。 [RSyntaxTextArea 行号](https://raw.githubusercontent.com/bobbylight/RSyntaxTextArea/master/RSyntaxTextArea/src/main/java/org/fife/ui/rtextarea/LineNumberList.java) · [括号匹配](https://github.com/bobbylight/RSyntaxTextArea/blob/master/RSyntaxTextArea/src/main/java/org/fife/ui/rsyntaxtextarea/RSyntaxUtilities.java) · [花括号折叠](https://github.com/bobbylight/RSyntaxTextArea/blob/master/RSyntaxTextArea/src/main/java/org/fife/ui/rsyntaxtextarea/folding/CurlyFoldParser.java)
+
+
+## 附录 G：自适应编辑与预览布局
+
+- Windows 默认显示紧凑文档工具栏。源码和预览空间足够时沿用横向分屏，最小窗口使用单区切换。查找在启用预览时返回正文上方。
+- Android 默认以单区切换编辑和预览。可用区域至少 640×350 dp 时可左右分屏，打开查找时要求至少 960 dp 宽。键盘出现时优先显示源码，查找可停靠在宽横屏或三栏均有空间的窗口。单区预览滚动保留源码位置，点击预览块进入源码并定位。
+- 两端分屏仍按块联动，适配布局只调整视图可见性和位置。解析、防抖及降级条件沿用 §11。
+- 界面风格由平台偏好保存。纸本编辑室与纸页与笔记用衬线排版普通预览文本，代码块和表格沿用等宽字体。切换风格只更新视图，预览继续使用同一 Markdown 解析结果语义。

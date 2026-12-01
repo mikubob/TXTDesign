@@ -1,18 +1,19 @@
 <resources>
     <string name="app_name">简文本</string>
     <string name="untitled">未命名.txt</string>
-    <string name="local_editor">简文本 · 本地编辑</string>
-    <string name="subtitle_language">%1$s · 本地编辑</string>
-    <string name="mode_source">源码</string>
+    <string name="mode_source">编辑</string>
     <string name="mode_preview">预览</string>
     <string name="mode_source_description">源码编辑模式</string>
-    <string name="mode_preview_description">Markdown 实时预览，与源码同屏</string>
+    <string name="mode_preview_description">Markdown 全文预览</string>
+    <string name="mode_split">分屏</string>
+    <string name="mode_split_description">Markdown 实时预览，与源码同屏</string>
+    <string name="document_info">文件信息</string>
     <string name="save">保存</string>
     <string name="more">更多文件操作</string>
     <string name="undo">撤销</string>
     <string name="redo">重做</string>
+    <string name="search_word">查找词</string>
     <string name="search">查找</string>
-    <string name="search_title">查找与替换</string>
     <string name="close_search">关闭查找面板</string>
     <string name="replacement">替换为 · 可留空</string>
     <string name="find_next">下一处</string>
@@ -20,9 +21,8 @@
     <string name="show_replace">替换文本</string>
     <string name="hide_replace">收起替换</string>
     <string name="editor_hint">从这里，写下你的想法…</string>
-    <string name="encoding">UTF-8</string>
     <string name="document_title">%1$s%2$s</string>
-    <string name="document_status">%1$d 个码点 · %2$d 行 · 第 %3$d 行第 %4$d 列 · UTF-8 / LF · %5$s</string>
+    <string name="document_status">第 %1$d 行第 %2$d 列 · %3$d 码点 · %4$d 行 · UTF-8 / LF</string>
     <string name="file_busy">正在处理文件…</string>
     <string name="saved">已保存</string>
     <string name="unsaved">未保存</string>
@@ -35,7 +35,6 @@
     <string name="search_panel_open">查找与替换</string>
     <string name="search_panel_close">关闭查找</string>
     <string name="preview_show">预览</string>
-    <string name="preview_hide">关闭预览</string>
     <string name="new_document_title">新建文档</string>
     <string name="new_type_item">%1$s（%2$s）</string>
     <string name="no_file_picker">系统没有可用的文件选择器</string>

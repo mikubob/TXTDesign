@@ -100,8 +100,17 @@ public final class DeviceTests extends Instrumentation {
             Intent intent = new Intent(Intent.ACTION_MAIN).setClassName(getTargetContext(), "txteditor.android.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             bind((MainActivity) startActivitySync(intent)); ready();
             if (previewMonitor != null) { preview(previewMonitor); removeMonitor(previewMonitor); }
+            else if (arguments.containsKey("appearance")) appearance();
             else if (stageThree) stageThree(damagedRecovery);
             else if ("true".equals(arguments.getString("oversizedOpen"))) oversizedOpen();
+            else if (arguments.containsKey("markdownLayout")) {
+                if ("wide".equals(arguments.getString("markdownLayout"))) {
+                    ActivityMonitor landscape = addMonitor(MainActivity.class.getName(), null, false);
+                    rotateForPreview(landscape, true);
+                    removeMonitor(landscape);
+                }
+                markdownNavigation();
+            }
             else if ("true".equals(arguments.getString("restore"))) {
                 ui(() -> {
                     equal("进程恢复😀\n", editor.getText().toString()); equal(true, state.core.isModified());
@@ -115,6 +124,108 @@ public final class DeviceTests extends Instrumentation {
             result.putString("stream", "DeviceTests FAILED: " + android.util.Log.getStackTraceString(error));
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void selectAppearance(EditorAppearance.Style style) throws Exception {
+        ui(() -> activity.findViewById(R.id.files).performClick());
+        clickText(TextKeys.UI_STYLE);
+        // 直接滚动到列表项，避免最小屏幕上的第八项在可视区域外。
+        Field field = MainActivity.class.getDeclaredField("activeDialog");
+        field.setAccessible(true);
+        AtomicReference<androidx.appcompat.app.AlertDialog> active = new AtomicReference<>();
+        for (int attempt = 0; attempt < 25 && active.get() == null; attempt++) {
+            ui(() -> {
+                try { active.set((androidx.appcompat.app.AlertDialog) field.get(activity)); }
+                catch (IllegalAccessException impossible) { throw new AssertionError(impossible); }
+            });
+            if (active.get() == null) Thread.sleep(40);
+        }
+        if (active.get() == null) throw new AssertionError("界面风格对话框未打开：" + style.title);
+        android.widget.ListView choices = active.get().getListView();
+        ui(() -> choices.setSelection(style.ordinal()));
+        ui(() -> {
+            equal(style.title, choices.getAdapter().getItem(style.ordinal()).toString());
+            int visibleIndex = style.ordinal() - choices.getFirstVisiblePosition();
+            android.view.View row = choices.getChildAt(visibleIndex);
+            equal(true, row != null);
+            choices.performItemClick(row, style.ordinal(), choices.getAdapter().getItemId(style.ordinal()));
+        });
+    }
+
+    private void appearance() throws Exception {
+        String text = "# 主题检查\n\n正文与 English\n\n## 下一个标题\n\n`示例`";
+        if ("restore".equals(arguments.getString("appearance"))) {
+            ui(() -> {
+                equal("STUDIO", activity.getPreferences(Context.MODE_PRIVATE).getString("editorStyle", ""));
+                equal(1, ((android.widget.LinearLayout) activity.findViewById(R.id.root))
+                        .indexOfChild(activity.findViewById(R.id.edit_actions)));
+                equal(text, state.core.getText());
+                equal(true, state.core.isModified());
+                equal(EditorViewModel.PREVIEW, state.viewMode);
+            });
+            selectAppearance(EditorAppearance.Style.CLASSIC);
+            return;
+        }
+        ui(() -> {
+            editor.setShowSoftInputOnFocus(false);
+            state.search = false;
+            state.newDocument(LanguageId.MARKDOWN);
+            editor.getText().replace(0, editor.length(), text);
+            editor.setSelection(2, 6);
+            editor.sync(false);
+            activity.findViewById(R.id.mode_preview).performClick();
+        });
+        // 重启恢复提示会覆盖底部工具，退出动画也晚于主线程队列变空。
+        Thread.sleep(2400);
+        boolean dark = (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        for (EditorAppearance.Style style : EditorAppearance.Style.values()) {
+            selectAppearance(style);
+            ui(() -> {
+                equal(text, state.core.getText());
+                equal(true, state.core.isModified());
+                equal(true, state.core.canUndo());
+                equal(2, state.core.getSelectionStart()); equal(6, state.core.getSelectionEnd());
+                equal(EditorViewModel.PREVIEW, state.viewMode);
+                equal(android.view.View.VISIBLE, activity.findViewById(R.id.preview).getVisibility());
+                equal(style == EditorAppearance.Style.STUDIO ? 1 : 2,
+                        ((android.widget.LinearLayout) activity.findViewById(R.id.root))
+                                .indexOfChild(activity.findViewById(R.id.edit_actions)));
+                if (style != EditorAppearance.Style.CLASSIC) {
+                    android.graphics.drawable.ColorDrawable fill = (android.graphics.drawable.ColorDrawable)
+                            activity.findViewById(R.id.preview).getBackground();
+                    equal(dark ? style.darkSurface : style.lightSurface, fill.getColor());
+                }
+            });
+            if (style != EditorAppearance.Style.CLASSIC) {
+                getUiAutomation().waitForIdle(500, 4000);
+                android.graphics.Bitmap screen = getUiAutomation().takeScreenshot();
+                File file = new File(getTargetContext().getExternalFilesDir(null),
+                        "style-" + style.name().toLowerCase(java.util.Locale.ROOT) + (dark ? "-dark" : "-light") + ".png");
+                try (java.io.FileOutputStream output = new java.io.FileOutputStream(file)) {
+                    if (!screen.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output))
+                        throw new AssertionError("截图写入失败");
+                } finally { screen.recycle(); }
+            }
+        }
+        selectAppearance(EditorAppearance.Style.STUDIO);
+        EditorModel model = state.core;
+        ActivityMonitor monitor = addMonitor(MainActivity.class.getName(), null, false);
+        try {
+            rotateForPreview(monitor, activity.getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT);
+            ui(() -> {
+                equal(model, state.core);
+                equal(1, ((android.widget.LinearLayout) activity.findViewById(R.id.root))
+                        .indexOfChild(activity.findViewById(R.id.edit_actions)));
+                equal(text, state.core.getText());
+                equal(2, state.core.getSelectionStart()); equal(6, state.core.getSelectionEnd());
+                equal(EditorViewModel.PREVIEW, state.viewMode);
+                state.persist();
+            });
+        } finally { removeMonitor(monitor); }
+        Field executor = EditorViewModel.class.getDeclaredField("io");
+        executor.setAccessible(true);
+        ((java.util.concurrent.ExecutorService) executor.get(state)).submit(() -> { }).get(5, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     private void stageThree(File damagedRecovery) throws Exception {
@@ -220,8 +331,12 @@ public final class DeviceTests extends Instrumentation {
         ui(() -> state.open(uri)); ready();
         ui(() -> {
             equal(LanguageId.MARKDOWN, state.language);
-            activity.findViewById(R.id.mode_preview).performClick();
+            editor.setSelection(4, 9);
+            editor.restoreScroll(editor.getLineHeight() * 16);
+            equal(true, editor.getScrollY() > 0);
         });
+        int sourceScroll = editor.getScrollY();
+        ui(() -> activity.findViewById(R.id.mode_preview).performClick());
         androidx.recyclerview.widget.RecyclerView preview = activity.findViewById(R.id.preview);
         MarkdownAdapter adapter = (MarkdownAdapter) preview.getAdapter();
         androidx.recyclerview.widget.LinearLayoutManager layout = (androidx.recyclerview.widget.LinearLayoutManager) preview.getLayoutManager();
@@ -231,36 +346,60 @@ public final class DeviceTests extends Instrumentation {
             if (items[0] > 0) break;
             Thread.sleep(50);
         }
+        boolean[] split = {false};
         ui(() -> {
             equal(160, adapter.getItemCount());
-            editor.restoreScroll(editor.getHeight());
-            if (editor.getScrollY() <= 0) throw new AssertionError("source layout too short: " + editor.getLayout().getHeight()
-                    + ", lines=" + editor.getLayout().getLineCount() + ", length=" + editor.length());
+            equal(android.view.View.VISIBLE, preview.getVisibility());
+            equal(4, editor.getSelectionStart()); equal(9, editor.getSelectionEnd());
+            split[0] = editor.getVisibility() == android.view.View.VISIBLE;
+            if (arguments.containsKey("markdownLayout"))
+                equal("wide".equals(arguments.getString("markdownLayout")), split[0]);
+            if (split[0]) editor.restoreScroll(editor.getHeight());
         });
-        for (int i = 0; i < 20; i++) {
-            int[] top = {-1};
-            ui(() -> top[0] = layout.findFirstVisibleItemPosition());
-            if (top[0] > 0) break;
-            Thread.sleep(50);
+        if (split[0]) {
+            for (int i = 0; i < 20; i++) {
+                int[] top = {-1};
+                ui(() -> top[0] = layout.findFirstVisibleItemPosition());
+                if (top[0] > 0) break;
+                Thread.sleep(50);
+            }
+            ui(() -> {
+                equal(true, layout.findFirstVisibleItemPosition() > 0);
+                int before = editor.getScrollY();
+                preview.scrollBy(0, preview.getHeight());
+                equal(true, editor.getScrollY() > before);
+            });
+        } else {
+            ui(() -> {
+                equal(android.view.View.GONE, editor.getVisibility());
+                preview.scrollBy(0, preview.getHeight());
+                activity.findViewById(R.id.mode_source).performClick();
+            });
+            waitForIdleSync();
+            ui(() -> {
+                equal(android.view.View.VISIBLE, editor.getVisibility());
+                equal(4, editor.getSelectionStart()); equal(9, editor.getSelectionEnd());
+                equal(true, Math.abs(editor.getScrollY() - sourceScroll) <= editor.getLineHeight());
+                activity.findViewById(R.id.mode_preview).performClick();
+            });
+            waitForIdleSync();
         }
-        ui(() -> {
-            if (layout.findFirstVisibleItemPosition() <= 0)
-                throw new AssertionError("preview top=" + layout.findFirstVisibleItemPosition()
-                        + ", source scroll=" + editor.getScrollY() + ", source height=" + editor.getHeight());
-            int before = editor.getScrollY();
-            preview.scrollBy(0, preview.getHeight());
-            equal(true, editor.getScrollY() > before);
-        });
         ui(() -> activity.findViewById(R.id.files).performClick());
         clickText("Markdown 大纲");
         clickText("　Section 2");
         ui(() -> {
             equal(adapter.document().start(4), editor.getSelectionStart());
+            if (!split[0]) activity.findViewById(R.id.mode_preview).performClick();
+            preview.scrollToPosition(4);
+        });
+        waitForIdleSync();
+        ui(() -> {
             androidx.recyclerview.widget.RecyclerView.ViewHolder holder = preview.findViewHolderForAdapterPosition(4);
             equal(true, holder != null && holder.itemView.isClickable());
             editor.setSelection(0);
             equal(true, holder.itemView.performClick());
             equal(adapter.document().start(4), editor.getSelectionStart());
+            equal(android.view.View.VISIBLE, editor.getVisibility());
         });
         int[] position = {0, 0};
         ui(() -> {
@@ -313,6 +452,24 @@ public final class DeviceTests extends Instrumentation {
         ui(state::newDocument);
     }
 
+    private void exerciseComposition() throws Exception {
+        // Keep the installed keyboard from asynchronously finishing the synthetic test connection.
+        Thread.sleep(500); waitForIdleSync();
+        InputConnection[] connection = new InputConnection[1];
+        ui(() -> {
+            editor.requestFocus(); connection[0] = editor.onCreateInputConnection(new EditorInfo());
+            connection[0].beginBatchEdit(); connection[0].setComposingText("zhong", 1); connection[0].endBatchEdit();
+        });
+        ui(() -> equal("", state.core.getText()));
+        ui(() -> connection[0].setComposingText("中", 1));
+        ui(() -> equal("", state.core.getText()));
+        ui(() -> connection[0].finishComposingText());
+        ui(() -> {
+            equal("中", state.core.getText()); activity.findViewById(R.id.undo).performClick(); equal("", editor.getText().toString());
+            activity.findViewById(R.id.redo).performClick(); equal("中", editor.getText().toString());
+        });
+    }
+
     private void exercise() throws Exception {
         oversizedOpen();
         sourceViews();
@@ -334,21 +491,8 @@ public final class DeviceTests extends Instrumentation {
             ((android.view.inputmethod.InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE))
                     .hideSoftInputFromWindow(editor.getWindowToken(), 0);
         });
-        // Keep the installed keyboard from asynchronously finishing the synthetic test connection.
-        Thread.sleep(500); waitForIdleSync();
-        InputConnection[] connection = new InputConnection[1];
-        ui(() -> {
-            editor.requestFocus(); connection[0] = editor.onCreateInputConnection(new EditorInfo());
-            connection[0].beginBatchEdit(); connection[0].setComposingText("zhong", 1); connection[0].endBatchEdit();
-        });
-        ui(() -> equal("", state.core.getText()));
-        ui(() -> connection[0].setComposingText("中", 1));
-        ui(() -> equal("", state.core.getText()));
-        ui(() -> connection[0].finishComposingText());
-        ui(() -> {
-            equal("中", state.core.getText()); activity.findViewById(R.id.undo).performClick(); equal("", editor.getText().toString());
-            activity.findViewById(R.id.redo).performClick(); equal("中", editor.getText().toString());
-        });
+        if (!"true".equals(arguments.getString("nonCompositionFlows"))) exerciseComposition();
+        else ui(() -> { editor.requestFocus(); editor.setText("中"); editor.sync(true); });
         ui(() -> { editor.setSelection(0, 1); editor.getText().replace(0, 1, "中文😀\nabc abc"); });
         ui(() -> { equal("中文😀\nabc abc", state.core.getText()); equal(11, state.core.getCodePointCount()); });
         ui(() -> {
@@ -492,18 +636,22 @@ public final class DeviceTests extends Instrumentation {
         DraftStore.delete(probe); equal(false, probe.exists());
     }
 
-    private void preview(ActivityMonitor monitor) throws Exception {
-        boolean landscape = arguments.getString("preview").contains("landscape");
+    private void rotateForPreview(ActivityMonitor monitor, boolean landscape) throws Exception {
         int orientation = landscape ? Configuration.ORIENTATION_LANDSCAPE : Configuration.ORIENTATION_PORTRAIT;
         ui(() -> activity.setRequestedOrientation(landscape ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
         for (int i = 0; i < 100; i++) {
             Thread.sleep(50); waitForIdleSync();
-            if (monitor.getLastActivity() != activity) bind((MainActivity) monitor.getLastActivity());
+            Activity restarted = monitor.getLastActivity();
+            if (restarted != null && restarted != activity) bind((MainActivity) restarted);
             if (activity.getResources().getConfiguration().orientation == orientation) break;
         }
         ready();
         ui(() -> equal(orientation, activity.getResources().getConfiguration().orientation));
+    }
+
+    private void preview(ActivityMonitor monitor) throws Exception {
         String mode = arguments.getString("preview");
+        rotateForPreview(monitor, mode.contains("landscape"));
         boolean javaMode = mode.startsWith("java"), markdownMode = mode.startsWith("markdown");
         ui(() -> {
             state.newDocument(); state.search = false;
@@ -534,7 +682,7 @@ public final class DeviceTests extends Instrumentation {
             }
         });
         if (markdownMode) { ui(() -> activity.findViewById(R.id.mode_preview).performClick()); Thread.sleep(600); }
-        Thread.sleep(4000); waitForIdleSync();
+        Thread.sleep(5200); waitForIdleSync();
         // Display changes can recreate the Activity while the keyboard is opening.
         if (monitor.getLastActivity() != activity) { bind((MainActivity) monitor.getLastActivity()); ready(); }
         android.accessibilityservice.AccessibilityServiceInfo info = getUiAutomation().getServiceInfo();
@@ -547,13 +695,38 @@ public final class DeviceTests extends Instrumentation {
         }
         Thread.sleep(250); waitForIdleSync();
         String name = arguments.getString("preview");
+        if ("large-type-search".equals(name)) {
+            ui(() -> activity.findViewById(R.id.find_next).performClick());
+            Thread.sleep(350); waitForIdleSync();
+            ui(() -> {
+                equal("文字", editor.getText().subSequence(editor.getSelectionStart(), editor.getSelectionEnd()).toString());
+                android.text.Layout textLayout = editor.getLayout();
+                int first = textLayout.getLineForOffset(editor.getSelectionStart());
+                int last = textLayout.getLineForOffset(editor.getSelectionEnd() - 1);
+                int top = editor.getTotalPaddingTop() - editor.getScrollY();
+                equal(true, top + textLayout.getLineTop(first) >= 0);
+                equal(true, top + textLayout.getLineBottom(last) <= editor.getHeight() - editor.getTotalPaddingBottom());
+            });
+        }
         screenshot(name);
         ui(() -> {
             if (!markdownMode && editor.getHeight() < editor.getLineHeight() + editor.getPaddingTop() + editor.getPaddingBottom())
                 throw new AssertionError("正文高度不足：" + editor.getHeight());
             checks++;
+            if (markdownMode) {
+                android.view.View pane = activity.findViewById(R.id.preview);
+                equal(android.view.View.VISIBLE, pane.getVisibility());
+                equal(true, pane.getWidth() > 0 && pane.getHeight() > 0);
+                int expectedEditor = mode.contains("split") ? android.view.View.VISIBLE : android.view.View.GONE;
+                equal(expectedEditor, editor.getVisibility());
+            }
             if ("true".equals(arguments.getString("keyboard")))
                 equal(true, androidx.core.view.ViewCompat.getRootWindowInsets(editor).isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()));
+            if ("large-type-search".equals(name)) {
+                int visibleTextHeight = editor.getHeight() - editor.getTotalPaddingTop() - editor.getTotalPaddingBottom();
+                equal(true, visibleTextHeight >= editor.getLineHeight() * 2);
+                equal(android.view.View.GONE, activity.findViewById(R.id.edit_actions).getVisibility());
+            }
         });
         if ("light".equals(name)) {
             ui(() -> activity.findViewById(R.id.files).performClick()); Thread.sleep(300); screenshot("file-menu");

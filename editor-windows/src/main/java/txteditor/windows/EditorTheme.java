@@ -13,6 +13,36 @@ import java.util.Map;
 
 /** One palette for the window, standard Swing controls and dialogs. */
 final class EditorTheme {
+    enum Style {
+        CLASSIC(txteditor.core.TextKeys.STYLE_CLASSIC, "#F1F5F9", "#FFFFFF", "#101722", "#192231", "#2563EB", "#60A5FA", 10, 1),
+        PAPER(txteditor.core.TextKeys.STYLE_PAPER, "#EFE4D2", "#FFF9EC", "#252019", "#312820", "#805032", "#E6B38A", 18, 1),
+        STUDIO(txteditor.core.TextKeys.STYLE_STUDIO, "#DDEAF8", "#F4F9FF", "#142337", "#1A2C43", "#215491", "#A7CFFF", 2, 1),
+        TACTILE(txteditor.core.TextKeys.STYLE_TACTILE, "#E6E2D5", "#FBF7E9", "#252722", "#30332C", "#495B32", "#CFDDA4", 5, 2),
+        MICA(txteditor.core.TextKeys.STYLE_MICA, "#E0E6ED", "#E9EEF3", "#1C222C", "#242C38", "#465C76", "#B9CBE1", 8, 1),
+        NOTEBOOK(txteditor.core.TextKeys.STYLE_NOTEBOOK, "#EAE1DA", "#FFF9F4", "#282126", "#342A30", "#824057", "#F0AECA", 4, 1),
+        STICKY(txteditor.core.TextKeys.STYLE_STICKY, "#F3E6BC", "#FFF7D8", "#292318", "#372F1D", "#774D15", "#F0CB79", 12, 1),
+        RETRO(txteditor.core.TextKeys.STYLE_RETRO, "#DAD7D0", "#F5F3EC", "#222326", "#2D2E31", "#823C32", "#FFB8AA", 0, 2);
+
+        final String title, lightBase, lightSurface, darkBase, darkSurface, lightAccent, darkAccent;
+        final int arc, line;
+
+        Style(String title, String lightBase, String lightSurface, String darkBase, String darkSurface,
+              String lightAccent, String darkAccent, int arc, int line) {
+            this.title = title;
+            this.lightBase = lightBase; this.lightSurface = lightSurface;
+            this.darkBase = darkBase; this.darkSurface = darkSurface;
+            this.lightAccent = lightAccent; this.darkAccent = darkAccent;
+            this.arc = arc; this.line = line;
+        }
+
+        static Style read(String name) {
+            for (Style style : values()) if (style.name().equals(name)) return style;
+            return CLASSIC;
+        }
+
+        boolean serif() { return this == PAPER || this == NOTEBOOK; }
+    }
+
     /** 获取 Windows 应用主题；读取失败时保留调用方当前的主题。 */
     static Boolean systemIsDark() {
         Process process = null;
@@ -39,11 +69,16 @@ final class EditorTheme {
     }
 
     static void install(boolean dark) {
+        install(dark, Style.CLASSIC);
+    }
+
+    static void install(boolean dark, Style style) {
         Map<String, String> defaults = new HashMap<String, String>();
-        defaults.put("@accentColor", dark ? "#60A5FA" : "#2563EB");
-        defaults.put("@background", dark ? "#101722" : "#F1F5F9");
+        String accent = dark ? style.darkAccent : style.lightAccent;
+        defaults.put("@accentColor", accent);
+        defaults.put("@background", dark ? style.darkBase : style.lightBase);
         defaults.put("@foreground", dark ? "#E5ECF6" : "#172033");
-        defaults.put("@componentBackground", dark ? "#192231" : "#FFFFFF");
+        defaults.put("@componentBackground", dark ? style.darkSurface : style.lightSurface);
         defaults.put("Component.borderColor", dark ? "#334155" : "#DCE3ED");
         defaults.put("Label.disabledForeground", dark ? "#A3B1C6" : "#58677F");
         defaults.put("TextPane.background", "$TextField.background");
@@ -52,11 +87,20 @@ final class EditorTheme {
         defaults.put("TextPane.foreground", "@foreground");
         defaults.put("TextPane.selectionBackground", dark ? "#26486F" : "#DBEAFE");
         defaults.put("TextPane.selectionForeground", "$TextPane.foreground");
-        defaults.put("Button.arc", "10");
-        defaults.put("Component.arc", "10");
-        defaults.put("TextComponent.arc", "10");
+        defaults.put("Button.arc", String.valueOf(style.arc));
+        defaults.put("Component.arc", String.valueOf(style.arc));
+        defaults.put("TextComponent.arc", String.valueOf(style.arc));
+        if (style != Style.CLASSIC) {
+            defaults.put("Component.borderColor", "mix(" + accent + ",@background,45%)");
+            defaults.put("Component.borderWidth", String.valueOf(style.line));
+            defaults.put("Button.pressedBackground", "mix(" + accent + ",@componentBackground,35%)");
+            defaults.put("ToggleButton.selectedBackground", "mix(" + accent + ",@componentBackground,26%)");
+            if (style == Style.STUDIO || style == Style.MICA) {
+                defaults.put("Button.margin", "5,9,5,9");
+            }
+        }
         defaults.put("Component.focusWidth", "1");
-        defaults.put("Button.margin", "7,12,7,12");
+        defaults.putIfAbsent("Button.margin", "7,12,7,12");
         defaults.put("TextField.margin", "7,10,7,10");
         defaults.put("ScrollBar.width", "10");
         defaults.put("ScrollBar.thumbArc", "999");
@@ -67,6 +111,12 @@ final class EditorTheme {
         defaults.put("[style]Label.muted", "foreground: $Label.disabledForeground");
         defaults.put("[style]Label.badge", "foreground: $Component.accentColor");
         defaults.put("[style]Button.primary", "background: #2563EB; foreground: #FFFFFF; borderColor: #2563EB; focusedBorderColor: #2563EB; hoverBackground: #1D4ED8; pressedBackground: #1E40AF");
+        if (style != Style.CLASSIC) {
+            String ink = dark ? "#172033" : "#FFFFFF";
+            defaults.put("[style]Button.primary", "background: " + accent + "; foreground: " + ink
+                    + "; borderColor: " + accent + "; hoverBackground: " + accent
+                    + "; pressedBackground: mix(" + accent + "," + (dark ? "#FFFFFF" : "#000000") + ",82%)");
+        }
         FlatLaf.setGlobalExtraDefaults(defaults);
         FlatLaf.setUseNativeWindowDecorations(true);
         if (!(dark ? FlatDarkLaf.setup() : FlatLightLaf.setup())) {

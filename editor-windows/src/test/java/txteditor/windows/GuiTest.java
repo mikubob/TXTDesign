@@ -67,6 +67,15 @@ public final class GuiTest {
             waitFor(() -> Files.exists(saved) && edt(() -> !window.model.isModified() && window.area.isEditable()));
             eq("替换😀\n第二行\n中文替换", SafeFiles.read(saved));
             check(((JMenu) menu("文件", "最近文件")).getItem(0).isEnabled());
+            edt(() -> {
+                JButton recent = button(window, "最近文件");
+                eq("最近文件", recent.getAccessibleContext().getAccessibleName());
+                recent.doClick();
+                JPopupMenu popup = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
+                eq(saved.getFileName().toString(), ((JMenuItem) popup.getComponent(0)).getText());
+                popup.setVisible(false);
+                return null;
+            });
             System.out.println("GuiTest: saved UTF-8; checking leave protection");
             edt(() -> { insert(window, "未保存"); return null; });
             invokeMenu("文件", "新建", "纯文本（.txt）"); clickDialog("取消");
@@ -93,6 +102,7 @@ public final class GuiTest {
             previews(robot);
             sourceHighlighting(directory, robot);
             markdownPreview(directory, robot);
+            editorStyles();
             readOnlyLargeFile(directory);
             sessionRestore();
             System.out.println("GuiTest PASS: " + checks + " checks; scale=" + UIScale.getUserScaleFactor() + "; previews=build/preview-*.png");
@@ -223,7 +233,7 @@ public final class GuiTest {
             menu("视图", "深色").doClick();
             check(FlatLaf.isLafDark()); eq(text, SyntaxPainter.text(window.area));
             eq(start, window.area.getSelectionStart()); eq(end, window.area.getSelectionEnd()); check(window.model.canUndo());
-            check(button(window, "主题：深色").getAccessibleContext().getAccessibleName().equals("主题：深色"));
+            check(menu("视图", "深色").isSelected());
             checkContrast(); menu("视图", "浅色").doClick(); check(!FlatLaf.isLafDark()); checkContrast();
             eq(scale, UIScale.getUserScaleFactor());
             menu("编辑", "撤销").doClick(); eq("", SyntaxPainter.text(window.area));
@@ -383,6 +393,31 @@ public final class GuiTest {
             check(SyntaxPainter.text(window.area).startsWith("# 标题"));
             return null;
         });
+        edt(() -> {
+            key("control H"); window.query.setText("标题"); window.replacement.setText("新标题");
+            window.validate(); checkLayout(window.getContentPane());
+            eq(window.documentTop, window.searchPanel.getParent());
+            eq("新标题", window.replacement.getText());
+            return null;
+        });
+        render("preview-markdown-search" + scaleSuffix() + ".png");
+        edt(() -> { key("ESCAPE"); window.setSize(window.getMinimumSize()); return null; });
+        waitFor(() -> edt(() -> !window.area.isShowing() && window.preview.pane().isShowing()));
+        render("preview-markdown-compact" + scaleSuffix() + ".png");
+        edt(() -> {
+            eq(2, window.model.getSelectionStart()); eq(4, window.model.getSelectionEnd());
+            key("control F"); window.validate();
+            check(window.area.isShowing()); check(!window.preview.pane().isShowing());
+            eq("标题", window.query.getText()); eq("新标题", window.replacement.getText());
+            return null;
+        });
+        waitFor(() -> edt(() -> window.query.isFocusOwner()));
+        edt(() -> {
+            key("ESCAPE"); key("control E");
+            window.setSize(UIScale.scale(new Dimension(1080, 780)));
+            return null;
+        });
+        waitFor(() -> edt(() -> window.area.isShowing() && window.preview.pane().isShowing()));
         // 实时预览：不切换视图，源码里继续输入，右侧预览跟着更新
         edt(() -> { insert(window, "\n实时预览追加"); return null; });
         waitFor(() -> edt(() -> SyntaxPainter.text(window.preview.pane()).contains("实时预览追加")));
@@ -445,6 +480,65 @@ public final class GuiTest {
         System.out.println("GuiTest: language detection, preview toggle, zoom and theme in preview checked");
     }
 
+    private static void editorStyles() throws Exception {
+        String original = edt(() -> {
+            String text = window.model.getText();
+            window.area.setCaretPosition(0);
+            window.area.replaceSelection("# 主题检查\n");
+            window.area.select(0, 2);
+            if (!window.previewMode) menu("视图", "预览 Markdown").doClick();
+            return text;
+        });
+        String changed = edt(() -> window.model.getText());
+        java.util.Set<Color> backgrounds = new java.util.HashSet<Color>();
+        for (String lightness : new String[] {"浅色", "深色"}) {
+            invokeMenu("视图", lightness);
+            for (EditorTheme.Style style : EditorTheme.Style.values()) {
+                edt(() -> {
+                    JMenuItem item = menu("视图", txteditor.core.TextKeys.UI_STYLE, style.title);
+                    item.doClick();
+                    check(item.isSelected());
+                    eq(style.name(), EditorStore.loadPrefs().getProperty("editorStyle"));
+                    eq(changed, window.model.getText());
+                    check(window.model.isModified());
+                    eq(0, window.model.getSelectionStart());
+                    eq(2, window.model.getSelectionEnd());
+                    check(window.previewMode);
+                    Color background = window.area.getBackground();
+                    check(contrast(window.area.getForeground(), background) >= 4.5);
+                    backgrounds.add(background);
+                    for (byte type = 0; type < txteditor.core.text.TokenType.COUNT; type++) {
+                        Color ink = SyntaxPainter.color(type, com.formdev.flatlaf.FlatLaf.isLafDark());
+                        if (ink != null) check(contrast(ink, background) >= 4.5);
+                    }
+                    window.validate();
+                    return null;
+                });
+                if (style != EditorTheme.Style.CLASSIC) {
+                    render("preview-style-" + style.name().toLowerCase(java.util.Locale.ROOT)
+                            + ("深色".equals(lightness) ? "-dark" : "-light") + scaleSuffix() + ".png");
+                }
+            }
+        }
+        eq(16, backgrounds.size());
+        edt(() -> {
+            EditorWindow.installSavedTheme();
+            EditorWindow reopened = new EditorWindow();
+            try {
+                JMenu view = reopened.getJMenuBar().getMenu(3);
+                JMenu reopenedStyles = (JMenu) view.getItem(3);
+                check(reopenedStyles.getItem(EditorTheme.Style.RETRO.ordinal()).isSelected());
+                check(view.getItem(2).isSelected());
+            } finally { reopened.dispose(); }
+            menu("视图", txteditor.core.TextKeys.UI_STYLE, EditorTheme.Style.CLASSIC.title).doClick();
+            menu("视图", "浅色").doClick();
+            if (window.previewMode) key("control E");
+            menu("编辑", "撤销").doClick();
+            eq(original, window.model.getText());
+            return null;
+        });
+    }
+
     /**
      * W6：超过阈值的文件只读展示，编辑器与保存入口一起关掉。
      * 阈值经 -Dtxteditor.largeFileLimit 缩到 64 字节，避免测试真的要造一个 16 MiB 文档。
@@ -505,10 +599,13 @@ public final class GuiTest {
         System.out.println("GuiTest: large file opened read-only without whole-file load checked");
     }
 
+    private static String scaleSuffix() { return UIScale.getUserScaleFactor() == 1.5f ? "-150" : ""; }
+
     private static void previews(Robot robot) throws Exception {
-        String scale = UIScale.getUserScaleFactor() == 1.5f ? "-150" : "";
+        String scale = scaleSuffix();
         edt(() -> { window.setSize(UIScale.scale(new Dimension(1080, 780))); window.validate(); checkLayout(window.getContentPane()); return null; });
         render("preview-light" + scale + ".png");
+        edt(() -> { reportVisibleLines("1080×780"); return null; });
         edt(() -> {
             menu("查找", "替换…").doClick(); window.query.setText("中文"); window.replacement.setText("文字");
             window.area.setCaretPosition(0); window.find(); menu("视图", "深色").doClick(); window.validate();
@@ -530,6 +627,15 @@ public final class GuiTest {
         for (int y = 0; y < screen.getHeight(); y += 8) for (int x = 0; x < screen.getWidth(); x += 8)
             if ((screen.getRGB(x, y) & 0xffffff) != 0) colored++;
         System.out.println("GuiTest: Robot screen capture non-black samples=" + colored + "; component renders are separate evidence");
+    }
+
+    private static void reportVisibleLines(String geometry) throws Exception {
+        JTextPane area = window.area;
+        Rectangle viewport = area.getVisibleRect();
+        int height = area.modelToView(0).height;
+        int lines = Math.max(0, viewport.height - area.getInsets().top) / height;
+        System.out.println("GuiTest viewport " + geometry + ": " + lines + " full line heights ("
+                + viewport.height + "px viewport; " + height + "px line)");
     }
 
     private static void checkLayout(Container parent) {
@@ -578,12 +684,14 @@ public final class GuiTest {
     }
 
     private static void render(String name) throws Exception {
-        BufferedImage render = edt(() -> {
-            JRootPane root = window.getRootPane();
-            BufferedImage image = new BufferedImage(root.getWidth(), root.getHeight(), BufferedImage.TYPE_INT_RGB);
-            Graphics2D graphics = image.createGraphics(); root.printAll(graphics); graphics.dispose(); return image;
-        });
-        ImageIO.write(render, "png", Paths.get("build", name).toFile());
+        ImageIO.write(edt(GuiTest::renderWindow), "png", Paths.get("build", name).toFile());
+    }
+
+    private static BufferedImage renderWindow() {
+        JRootPane root = window.getRootPane();
+        BufferedImage image = new BufferedImage(root.getWidth(), root.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics(); root.printAll(graphics); graphics.dispose();
+        return image;
     }
 
     /** JTextPane 没有 append；写文档才会经过 DocumentFilter 落进模型。 */

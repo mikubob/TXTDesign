@@ -1,7 +1,5 @@
 package txteditor.windows;
 
-import com.formdev.flatlaf.util.UIScale;
-import java.awt.FlowLayout;
 import java.awt.Point;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,18 +14,17 @@ import java.util.function.Consumer;
 import javax.swing.*;
 import txteditor.core.TextKeys;
 
-/** 最近文件及源码位置，供文件菜单与标签条共用。 */
+/** 最近文件及源码位置，供文件菜单与打开下拉菜单共用。 */
 final class RecentFiles {
     private static final int RECENT_LIMIT = 8;
     final JMenu menu = new JMenu(TextKeys.RECENT_FILES);
-    final JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEADING, UIScale.scale(4), 0));
+    final JPopupMenu popup = new JPopupMenu();
     private final Map<Path, Point> recentPositions = new HashMap<Path, Point>();
     private final List<Path> recent = new ArrayList<Path>();
     private final Consumer<Path> open;
 
     RecentFiles(Consumer<Path> open) {
         this.open = open;
-        bar.setBorder(BorderFactory.createEmptyBorder(UIScale.scale(2), 0, 0, 0));
     }
 
     Point position(Path path) { return recentPositions.get(path); }
@@ -57,49 +54,50 @@ final class RecentFiles {
         rebuildRecent();
     }
 
-    /** 菜单与顶部标签条共用同一份最近文件列表；存在性在后台查，断开的网络盘不会冻住界面。 */
+    /** 存在性在后台查，断开的网络盘不会冻住界面。 */
     private void rebuildRecent() {
-        menu.removeAll(); bar.removeAll();
+        menu.removeAll(); popup.removeAll();
         final List<Path> shown = new ArrayList<Path>(recent);
-        final List<JMenuItem> items = new ArrayList<JMenuItem>();
-        final List<JButton> chips = new ArrayList<JButton>();
-        for (final Path path : shown) {
-            String name = path.getFileName() == null ? path.toString() : path.getFileName().toString();
-            JMenuItem item = new JMenuItem(name);
-            item.setToolTipText(path.toString());
-            item.addActionListener(event -> open.accept(path));
-            menu.add(item);
-            JButton chip = new JButton(ellipsis(name));
-            chip.putClientProperty("JButton.buttonType", "toolbar");
-            chip.getAccessibleContext().setAccessibleName(name);
-            chip.getAccessibleContext().setAccessibleDescription("打开最近文件 " + name);
-            chip.addActionListener(event -> open.accept(path));
-            bar.add(chip);
-            items.add(item);
-            chips.add(chip);
+        for (Path path : shown) {
+            String name = filename(path);
+            boolean duplicate = shown.stream().anyMatch(other -> !path.equals(other) && name.equals(filename(other)));
+            String label = duplicate ? name + " — " + path.getParent() : name;
+            menu.add(item(path, label));
+            popup.add(item(path, label));
         }
-        menu.setEnabled(!recent.isEmpty());
-        bar.setVisible(!recent.isEmpty());
-        bar.revalidate(); bar.repaint();
-        if (shown.isEmpty()) return;
+        menu.setEnabled(!shown.isEmpty());
+        if (shown.isEmpty()) {
+            JMenuItem empty = new JMenuItem("暂无最近文件");
+            empty.setEnabled(false);
+            popup.add(empty);
+            return;
+        }
         CompletableFuture.supplyAsync(() -> {
             boolean[] exists = new boolean[shown.size()];
             for (int i = 0; i < exists.length; i++) exists[i] = Files.exists(shown.get(i));
             return exists;
         }).thenAccept(exists -> SwingUtilities.invokeLater(() -> {
-            if (!recent.equals(shown) || items.size() != exists.length) return; // 列表已换新，等下一轮重排
+            if (!recent.equals(shown)) return;
             for (int i = 0; i < exists.length; i++) {
-                items.get(i).setEnabled(exists[i]);
-                String tooltip = exists[i] ? shown.get(i).toString() : shown.get(i) + "（文件已移动或删除）";
-                items.get(i).setToolTipText(tooltip);
-                chips.get(i).setToolTipText(tooltip);
-                chips.get(i).setEnabled(exists[i]);
+                String hint = shown.get(i) + (exists[i] ? "" : "（文件已移动或删除）");
+                for (JMenuItem item : new JMenuItem[] {menu.getItem(i), (JMenuItem) popup.getComponent(i)}) {
+                    item.setEnabled(exists[i]);
+                    item.setToolTipText(hint);
+                    item.getAccessibleContext().setAccessibleDescription(hint);
+                }
             }
         }));
     }
 
-    private static String ellipsis(String name) {
-        return name.length() <= 14 ? name : name.substring(0, 13) + "…";
+    private JMenuItem item(Path path, String label) {
+        JMenuItem item = new JMenuItem(label);
+        item.setToolTipText(path.toString());
+        item.addActionListener(event -> open.accept(path));
+        return item;
+    }
+
+    private static String filename(Path path) {
+        return path.getFileName() == null ? path.toString() : path.getFileName().toString();
     }
 
     void save(Properties prefs) {

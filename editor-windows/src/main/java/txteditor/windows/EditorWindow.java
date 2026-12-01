@@ -46,8 +46,7 @@ public final class EditorWindow extends JFrame {
     final SearchBar searchPanel;
     LanguageId language = LanguageId.PLAIN;
     boolean previewMode;
-    private final JLabel documentName = new JLabel(), documentPath = new JLabel();
-    /** 只读文档要长期显示“仅开头”，状态栏那行会被统计顶掉，所以放在徽标上。包内可见供测试断言。 */
+    /** 只读提示常驻在状态栏，包内可见供测试断言。 */
     final JLabel savedState = new JLabel();
     private final JLabel position = new JLabel();
     private final JButton zoomLabel = new JButton("100%");
@@ -70,14 +69,20 @@ public final class EditorWindow extends JFrame {
     private final JSplitPane split;
     private final List<Action> actions = new ArrayList<Action>();
     private final List<JComponent> searchControls = new ArrayList<JComponent>();
-    private Action undoAction, redoAction, nextAction, previousAction, replaceAction, replaceAllAction, zoomInAction, zoomOutAction, themeAction, previewAction;
+    private Action undoAction, redoAction, nextAction, previousAction, replaceAction, replaceAllAction, zoomInAction, zoomOutAction, previewAction;
     private Action saveAction, foldAction, outlineAction;
     private final List<Action> editCommands = new ArrayList<Action>();
     private final List<Action> markdownCommands = new ArrayList<Action>();
     private JToggleButton previewToggle;
     private JRadioButtonMenuItem themeSystem, themeLight, themeDark;
     private JButton searchToggle;
-    private JPanel heading, fileHeader, shell, footer;
+    private JPanel shell, toolbar, document, footer;
+    private JButton outlineButton, toolbarSave;
+    private final java.util.EnumMap<EditorTheme.Style, JRadioButtonMenuItem> styleItems =
+            new java.util.EnumMap<EditorTheme.Style, JRadioButtonMenuItem>(EditorTheme.Style.class);
+    private EditorTheme.Style editorStyle;
+    private boolean singlePreview;
+    private int sourceTopBeforePreview;
     private Path file;
     private boolean busy, checkingSystemTheme;
     boolean readOnly;
@@ -91,7 +96,7 @@ public final class EditorWindow extends JFrame {
     private final LineNumberGutter gutter = new LineNumberGutter(model, area);
     private long fileModified;
     private long fileSize;
-    private String themeMode = "system";
+    private String themeMode;
     /** 文本每次变化 +1：查找匹配数等 O(N) 结果靠它判断能不能复用。 */
     private int editVersion;
     private String countedPattern;
@@ -100,6 +105,8 @@ public final class EditorWindow extends JFrame {
     public EditorWindow() {
         super("文本编辑器");
         prefs = preferences();
+        editorStyle = EditorTheme.Style.read(prefs.getProperty("editorStyle"));
+        themeMode = prefs.getProperty("theme", "system");
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         setSize(UIScale.scale(new Dimension(1080, 780)));
         setMinimumSize(UIScale.scale(new Dimension(720, 520)));
@@ -132,6 +139,7 @@ public final class EditorWindow extends JFrame {
         files.add(recentFiles.menu);
         saveAction = addAction(files, "保存", "control S", () -> save(false, () -> { }));
         addAction(files, "另存为…", "control shift S", () -> save(true, () -> { }));
+        addAction(files, "文件信息…", null, this::showFileInfo);
         files.addSeparator(); addAction(files, "退出", "alt F4", () -> leave(this::shutdown));
         JMenu edit = new JMenu("编辑"); edit.setMnemonic(KeyEvent.VK_E);
         undoAction = addAction(edit, "撤销", "control Z", () -> { binding.finishInput(); model.undo(); binding.refresh(); area.requestFocusInWindow(); });
@@ -147,11 +155,11 @@ public final class EditorWindow extends JFrame {
             commands.add(addAction(edit, command.title, null, () -> runEdit(command)));
         }
         JMenu searchMenu = new JMenu("查找");
-        addAction(searchMenu, "查找…", "control F", () -> showSearch(false));
+        Action showFind = addAction(searchMenu, "查找…", "control F", () -> showSearch(false));
         nextAction = addAction(searchMenu, "下一处", "F3", this::find);
         previousAction = addAction(searchMenu, TextKeys.PREVIOUS_MATCH, "shift F3", () -> find(true));
         addAction(searchMenu, TextKeys.GO_TO_LINE + "…", "control G", this::goToLine);
-        Action showReplace = addAction(searchMenu, "替换…", "control H", () -> showSearch(true));
+        addAction(searchMenu, "替换…", "control H", () -> showSearch(true));
         replaceAction = action("替换当前", null, this::replaceCurrent);
         replaceAllAction = addAction(searchMenu, TextKeys.REPLACE_ALL, null, this::replaceAll);
         Action closeSearch = action("关闭查找", "ESCAPE", this::closeSearch);
@@ -160,6 +168,19 @@ public final class EditorWindow extends JFrame {
         themeSystem = themeItem(view, modes, "跟随系统", "system");
         themeLight = themeItem(view, modes, "浅色", "light");
         themeDark = themeItem(view, modes, "深色", "dark");
+        JMenu styles = new JMenu(TextKeys.UI_STYLE);
+        ButtonGroup styleGroup = new ButtonGroup();
+        for (EditorTheme.Style style : EditorTheme.Style.values()) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(style.title);
+            item.addActionListener(event -> { if (!busy && style != editorStyle) {
+                editorStyle = style;
+                setTheme(themeMode, FlatLaf.isLafDark(), true);
+            } });
+            styleGroup.add(item);
+            styles.add(item);
+            styleItems.put(style, item);
+        }
+        view.add(styles);
         view.addSeparator();
         zoomInAction = addAction(view, "放大", "control EQUALS", () -> setZoom(zoom + 10));
         zoomOutAction = addAction(view, "缩小", "control MINUS", () -> setZoom(zoom - 10));
@@ -185,31 +206,29 @@ public final class EditorWindow extends JFrame {
             languageItems.put(id, item);
         }
         view.add(languageMenu);
-        themeAction = action("主题：跟随系统", null, this::cycleTheme);
         menus.add(files); menus.add(edit); menus.add(searchMenu); menus.add(view); setJMenuBar(menus);
 
-        shell = new JPanel(new BorderLayout(0, UIScale.scale(14)));
-        shell.setBorder(scaledBorder(18, 20, 0, 20));
-        heading = new JPanel(new BorderLayout(UIScale.scale(16), 0));
-        JPanel brand = new JPanel(new BorderLayout(UIScale.scale(12), 0));
-        JLabel mark = new JLabel("文", SwingConstants.CENTER);
-        mark.setOpaque(true); mark.setBackground(new Color(0x2563EB)); mark.setForeground(Color.WHITE);
-        mark.setFont(mark.getFont().deriveFont(Font.BOLD, UIScale.scale(22f))); mark.setPreferredSize(UIScale.scale(new Dimension(44, 44)));
-        JPanel titles = new JPanel(new GridLayout(2, 1, 0, UIScale.scale(2)));
-        JLabel title = new JLabel("文本编辑器"); title.setFont(title.getFont().deriveFont(Font.BOLD, UIScale.scale(19f)));
-        titles.add(title); titles.add(muted(new JLabel("纯文本 · 本地文件")));
-        brand.add(mark, BorderLayout.WEST); brand.add(titles, BorderLayout.CENTER);
-        heading.add(brand, BorderLayout.CENTER);
-        heading.add(button(themeAction, THEME, false), BorderLayout.EAST);
-        JPanel top = new JPanel(new BorderLayout(0, UIScale.scale(10))); top.add(heading, BorderLayout.NORTH);
-        JPanel toolbar = new JPanel(); toolbar.setLayout(new BoxLayout(toolbar, BoxLayout.X_AXIS));
+        shell = new JPanel(new BorderLayout(0, UIScale.scale(4)));
+        shell.setBorder(scaledBorder(4, 8, 4, 8));
+        toolbar = new JPanel(); toolbar.setLayout(new BoxLayout(toolbar, BoxLayout.X_AXIS));
         JButton newButton = button(newAction, NEW, false);
         // 工具栏放不下类型后缀，按钮与无障碍名称统一叫「新建」。
         newButton.setText("新建"); newButton.getAccessibleContext().setAccessibleName("新建");
         toolbar.add(newButton); toolbar.add(Box.createHorizontalStrut(UIScale.scale(6)));
-        toolbar.add(button(openAction, OPEN, false)); toolbar.add(Box.createHorizontalStrut(UIScale.scale(6)));
+        JButton open = button(openAction, OPEN, false);
+        open.setText("打开");
+        toolbar.add(open);
+        JButton recent = new JButton("▾");
+        recent.setToolTipText(TextKeys.RECENT_FILES);
+        recent.getAccessibleContext().setAccessibleName(TextKeys.RECENT_FILES);
+        searchControls.add(recent);
+        recent.addActionListener(e -> {
+            SwingUtilities.updateComponentTreeUI(recentFiles.popup);
+            recentFiles.popup.show(recent, -open.getWidth(), recent.getHeight());
+        });
+        toolbar.add(recent); toolbar.add(Box.createHorizontalStrut(UIScale.scale(6)));
         JButton save = button(saveAction, SAVE, false); save.putClientProperty("FlatLaf.styleClass", "primary");
-        save.putClientProperty("JButton.buttonType", "roundRect");
+        toolbarSave = save;
         toolbar.add(save); toolbar.add(Box.createHorizontalStrut(UIScale.scale(12)));
         JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
         separator.setMaximumSize(UIScale.scale(new Dimension(1, 24))); toolbar.add(separator);
@@ -221,29 +240,25 @@ public final class EditorWindow extends JFrame {
         previewToggle.setToolTipText("预览 Markdown（Ctrl+E）");
         previewToggle.getAccessibleContext().setAccessibleName("预览 Markdown");
         previewToggle.getAccessibleContext().setAccessibleDescription("在源码与 Markdown 预览之间切换");
-        toolbar.add(previewToggle); toolbar.add(Box.createHorizontalStrut(UIScale.scale(6)));
-        JButton searchButton = button(showReplace, SEARCH, false); searchButton.setText("查找 / 替换");
+        JButton searchButton = button(showFind, SEARCH, false); searchButton.setText("查找");
         searchButton.getAccessibleContext().setAccessibleName(searchButton.getText());
-        searchButton.setToolTipText("查找 / 替换（Ctrl+H）");
+        searchButton.setToolTipText("查找（Ctrl+F）");
         searchToggle = searchButton;
-        toolbar.add(searchButton); top.add(toolbar, BorderLayout.CENTER);
-        // 最近文件挂在标题下常驻一行，像记事本的标签条一样随时点开。
-        top.add(recentFiles.bar, BorderLayout.SOUTH);
-        shell.add(top, BorderLayout.NORTH);
+        toolbar.add(searchButton);
+        toolbar.add(Box.createHorizontalStrut(UIScale.scale(6)));
+        outlineButton = button(outlineAction, null, false);
+        toolbar.add(outlineButton);
+        toolbar.add(previewToggle);
+        shell.add(toolbar, BorderLayout.NORTH);
 
-        JPanel document = surface(new JPanel(new BorderLayout()));
-        document.putClientProperty("FlatLaf.style", "border: 1,1,1,1,$Component.borderColor,1,12");
-        fileHeader = surface(new JPanel(new BorderLayout(UIScale.scale(16), 0)));
-        fileHeader.setBorder(scaledBorder(15, 20, 14, 20));
-        JPanel fileLabels = surface(new JPanel(new GridLayout(2, 1, 0, 4)));
-        documentName.setFont(documentName.getFont().deriveFont(Font.BOLD, UIScale.scale(16f)));
-        fileLabels.add(documentName); fileLabels.add(muted(documentPath));
-        fileHeader.add(fileLabels, BorderLayout.CENTER);
-        savedState.putClientProperty("FlatLaf.styleClass", "badge"); fileHeader.add(savedState, BorderLayout.EAST);
-        documentTop.add(fileHeader, BorderLayout.NORTH);
-
-        searchPanel = new SearchBar(button(previousAction, null, false), button(nextAction, null, false),
-                button(closeSearch, CLOSE, true), button(replaceAction, null, false), button(replaceAllAction, null, false));
+        document = surface(new JPanel(new BorderLayout()));
+        JButton previous = button(previousAction, null, true); previous.setText("↑");
+        JButton next = button(nextAction, null, true); next.setText("↓");
+        JButton toggleReplace = button(action("展开或收起替换", null,
+                this::toggleReplace), null, false);
+        toggleReplace.setText("替换");
+        searchPanel = new SearchBar(previous, next, button(closeSearch, CLOSE, true),
+                toggleReplace, button(replaceAction, null, false), button(replaceAllAction, null, false));
         query = searchPanel.query;
         replacement = searchPanel.replacement;
         documentTop.add(searchPanel, BorderLayout.CENTER);
@@ -266,7 +281,9 @@ public final class EditorWindow extends JFrame {
         previewScroll.setBorder(BorderFactory.createEmptyBorder());
         previewScroll.getVerticalScrollBar().setUnitIncrement(UIScale.scale(24));
         // 预览固定占右侧一块（可拖动分隔条调整），窗口变大时多出的宽度留给源码。
-        previewScroll.setPreferredSize(new Dimension(UIScale.scale(420), 0));
+        previewScroll.setPreferredSize(new Dimension(UIScale.scale(384), 0));
+        scroll.setMinimumSize(UIScale.scale(new Dimension(372, 0)));
+        previewScroll.setMinimumSize(UIScale.scale(new Dimension(364, 0)));
         this.previewScroll = previewScroll;
         scroll.getVerticalScrollBar().addAdjustmentListener(e -> syncPreviewScroll(true));
         previewScroll.getVerticalScrollBar().addAdjustmentListener(e -> syncPreviewScroll(false));
@@ -285,20 +302,21 @@ public final class EditorWindow extends JFrame {
                 if (block >= 0) revealSource(preview.document().start(block));
             }
         });
-        // 预览是源码右侧的分屏而不是替换：边写边看，右侧为空时源码独占整行。
+        // 复用同一个源码和预览控件，切换布局时保留各自的文档与滚动条。
         split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, scroll, null);
         split.setBorder(BorderFactory.createEmptyBorder());
-        split.setDividerSize(UIScale.scale(6));
+        split.setDividerSize(0);
         split.setResizeWeight(0);
         split.setContinuousLayout(true);
         JPanel body = new JPanel(new BorderLayout());
         body.add(split, BorderLayout.CENTER); body.add(searchDock, BorderLayout.EAST);
         document.add(body, BorderLayout.CENTER); shell.add(document, BorderLayout.CENTER);
-        footer = new JPanel(new BorderLayout(UIScale.scale(12), 0));
-        footer.setBorder(scaledBorder(0, 0, 10, 0));
+        footer = new JPanel(new BorderLayout(UIScale.scale(8), 0));
+        status.setToolTipText("文件 → 文件信息");
+        footer.add(muted(position), BorderLayout.WEST);
         footer.add(muted(status), BorderLayout.CENTER);
         JPanel zoomControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, UIScale.scale(2), 0));
-        zoomControls.add(muted(position)); zoomControls.add(Box.createHorizontalStrut(UIScale.scale(12)));
+        zoomControls.add(muted(savedState));
         JButton minus = button(zoomOutAction, null, true); minus.setText("−"); zoomControls.add(minus);
         zoomLabel.setAction(resetZoom); zoomLabel.setText("100%"); zoomLabel.setToolTipText("重置缩放（Ctrl+0）");
         zoomLabel.getAccessibleContext().setAccessibleName("重置编辑区缩放"); zoomControls.add(zoomLabel);
@@ -317,12 +335,12 @@ public final class EditorWindow extends JFrame {
             @Override public void windowDeactivated(WindowEvent e) { if (!busy) persistSession(); }
         });
         addComponentListener(new ComponentAdapter() {
-            @Override public void componentResized(ComponentEvent event) { layoutSearch(); layoutChrome(); }
+            @Override public void componentResized(ComponentEvent event) { layoutWorkspace(); }
         });
         installDropTarget();
         recentFiles.load(prefs);
         setZoom(zoomOf(prefs));
-        layoutSearch(); layoutChrome();
+        layoutWorkspace();
         restoreSession();
         applyTheme();
         updateState();
@@ -344,7 +362,8 @@ public final class EditorWindow extends JFrame {
 
     /** 首帧前完成主题安装，避免先白后黑。 */
     static void installSavedTheme() {
-        EditorTheme.install(isDark(preferences().getProperty("theme", "system")));
+        Properties saved = preferences();
+        EditorTheme.install(isDark(saved.getProperty("theme", "system")), EditorTheme.Style.read(saved.getProperty("editorStyle")));
     }
 
     private static synchronized Properties preferences() {
@@ -354,10 +373,6 @@ public final class EditorWindow extends JFrame {
 
     private static boolean isDark(String mode) {
         return "dark".equals(mode) || "system".equals(mode) && Boolean.TRUE.equals(EditorTheme.systemIsDark());
-    }
-
-    private static String themeName(String mode) {
-        return "system".equals(mode) ? "跟随系统" : "dark".equals(mode) ? "深色" : "浅色";
     }
 
     private static int zoomOf(Properties prefs) {
@@ -438,45 +453,81 @@ public final class EditorWindow extends JFrame {
     private static JPanel surface(JPanel panel) { panel.putClientProperty("FlatLaf.styleClass", "surface"); return panel; }
     private static JLabel muted(JLabel label) { label.putClientProperty("FlatLaf.styleClass", "muted"); return label; }
 
+    private void toggleReplace() { showSearch(!searchPanel.replaceRow.isVisible()); }
+
     private void showSearch(boolean replace) {
+        if (singlePreview) setPreview(false);
         searchPanel.setVisible(true); searchPanel.replaceRow.setVisible(replace);
-        searchPanel.result.setText("区分大小写 · 按字面查找 · 末尾自动回绕");
-        announceSearch(); layoutSearch(); revalidate();
-        (replace ? replacement : query).requestFocusInWindow();
+        searchPanel.result.setText(" ");
+        announceSearch(); layoutWorkspace();
+        JTextField field = replace ? replacement : query;
+        field.requestFocusInWindow();
+        SwingUtilities.invokeLater(() -> { if (searchPanel.isShowing()) field.requestFocusInWindow(); });
         if (!replace) query.selectAll();
     }
 
     private void closeSearch() {
         if (!searchPanel.isVisible()) return;
-        searchPanel.setVisible(false); announceSearch(); layoutSearch(); area.requestFocusInWindow();
+        searchPanel.setVisible(false); announceSearch();
+        if (previewMode && !canSplit()) setPreview(false);
+        else { layoutWorkspace(); area.requestFocusInWindow(); }
     }
 
-    /** 宽度充足时停靠右侧（上限 320），否则回到顶部条。 */
-    private void layoutSearch() {
-        boolean wide = getWidth() >= UIScale.scale(960);
-        if (wide != docked || searchPanel.getParent() == null) {
-            docked = wide;
-            if (wide) {
-                searchPanel.setBorder(scaledBorder(16, 0, 16, 16));
-                searchDock.add(searchPanel, BorderLayout.NORTH);
-            } else {
-                searchPanel.setBorder(scaledBorder(0, 20, 14, 20));
-                documentTop.add(searchPanel, BorderLayout.CENTER);
+    private boolean canSplit() {
+        Insets insets = getInsets();
+        int width = getWidth() - insets.left - insets.right - UIScale.scale(18);
+        return width >= scroll.getMinimumSize().width + previewScroll.getMinimumSize().width + UIScale.scale(6);
+    }
+
+    private int dividerSize() {
+        if (editorStyle == EditorTheme.Style.STUDIO) return UIScale.scale(3);
+        if (editorStyle == EditorTheme.Style.MICA) return UIScale.scale(8);
+        return UIScale.scale(6);
+    }
+
+    private void layoutWorkspace() {
+        boolean searching = searchPanel.isVisible();
+        boolean sideBySide = previewMode && canSplit();
+        boolean showOnlyPreview = previewMode && !sideBySide && !searching;
+        Component left = showOnlyPreview ? previewScroll : scroll;
+        Component right = sideBySide ? previewScroll : null;
+        if (split.getLeftComponent() != left || split.getRightComponent() != right) {
+            Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+            boolean focusInBody = focus != null && SwingUtilities.isDescendingFrom(focus, split);
+            boolean restoreSource = singlePreview && !showOnlyPreview;
+            if (showOnlyPreview && area.isShowing()) sourceTopBeforePreview = model.clampOffset(area.viewToModel(
+                    new Point(area.getInsets().left, scroll.getViewport().getViewPosition().y)));
+            syncingScroll = true;
+            try {
+                split.setRightComponent(null);
+                split.setLeftComponent(left);
+                split.setRightComponent(right);
+                split.setDividerSize(right == null ? 0 : dividerSize());
+                singlePreview = showOnlyPreview;
+                if (restoreSource) {
+                    validate();
+                    scrollTo(area, scroll, sourceTopBeforePreview);
+                }
+            } finally { syncingScroll = false; }
+            if (focusInBody) {
+                Component target = focus.isShowing() ? focus : showOnlyPreview ? preview.pane() : area;
+                SwingUtilities.invokeLater(target::requestFocusInWindow);
             }
         }
+        previewToggle.setText(previewMode && singlePreview ? "编辑" : canSplit() ? "分屏" : "预览");
+        previewToggle.setSelected(previewMode);
+        boolean wide = !previewMode && getWidth() >= UIScale.scale(960);
+        if (wide != docked || searchPanel.getParent() == null) {
+            Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+            boolean refocus = focus != null && SwingUtilities.isDescendingFrom(focus, searchPanel);
+            docked = wide;
+            searchPanel.setDocked(wide);
+            if (wide) searchDock.add(searchPanel, BorderLayout.NORTH);
+            else documentTop.add(searchPanel, BorderLayout.CENTER);
+            if (refocus) SwingUtilities.invokeLater(focus::requestFocusInWindow);
+        }
         searchDock.setPreferredSize(docked
-                ? new Dimension(searchPanel.isVisible() ? UIScale.scale(320) : 0, 0) : null);
-        revalidate(); repaint();
-    }
-
-    /** 矮窗口收起装饰性抬头与文件信息行并收紧留白，把高度留给正文。 */
-    private void layoutChrome() {
-        boolean compact = getHeight() < UIScale.scale(700);
-        heading.setVisible(!compact);
-        fileHeader.setVisible(!compact);
-        ((BorderLayout) shell.getLayout()).setVgap(UIScale.scale(compact ? 6 : 14));
-        shell.setBorder(scaledBorder(compact ? 6 : 18, 20, 0, 20));
-        footer.setBorder(scaledBorder(0, 0, compact ? 4 : 10, 0));
+                ? new Dimension(searching ? UIScale.scale(320) : 0, 0) : null);
         revalidate(); repaint();
     }
 
@@ -488,7 +539,7 @@ public final class EditorWindow extends JFrame {
     }
 
     private void searchChanged() {
-        searchPanel.result.setText("区分大小写 · 按字面查找 · 末尾自动回绕");
+        searchPanel.result.setText(" ");
         nextAction.setEnabled(!busy && !query.getText().isEmpty());
         previousAction.setEnabled(nextAction.isEnabled());
         replaceAllAction.setEnabled(!busy && !readOnly && !query.getText().isEmpty());
@@ -500,10 +551,14 @@ public final class EditorWindow extends JFrame {
     }
 
     private void setTheme(String mode, boolean wantDark) {
+        setTheme(mode, wantDark, false);
+    }
+
+    private void setTheme(String mode, boolean wantDark, boolean styleChanged) {
         themeMode = mode;
-        if (wantDark != FlatLaf.isLafDark()) {
+        if (styleChanged || wantDark != FlatLaf.isLafDark()) {
             binding.finishInput();
-            EditorTheme.install(wantDark); FlatLaf.updateUI();
+            EditorTheme.install(wantDark, editorStyle); FlatLaf.updateUI();
         }
         applyTheme();
         EditorStore.savePrefs(prefs); // 手动选择立即落盘，进程被杀也不回退到系统主题
@@ -514,19 +569,87 @@ public final class EditorWindow extends JFrame {
         themeSystem.setSelected("system".equals(themeMode));
         themeLight.setSelected("light".equals(themeMode));
         themeDark.setSelected("dark".equals(themeMode));
-        themeAction.putValue(Action.NAME, "主题：" + themeName(themeMode));
         prefs.setProperty("theme", themeMode);
+        prefs.setProperty("editorStyle", editorStyle.name());
+        styleItems.get(editorStyle).setSelected(true);
+        applyStyle();
         binding.painter.applyTheme(FlatLaf.isLafDark());
         previewSource = null; // 深浅色切换必须重排一次预览
         if (previewMode) renderPreview();
     }
 
-    private void cycleTheme() {
-        binding.finishInput();
-        setTheme("system".equals(themeMode) ? "light" : "light".equals(themeMode) ? "dark" : "system");
+    private void applyStyle() {
+        EditorTheme.Style style = editorStyle;
+        Color line = UIManager.getColor("Component.borderColor");
+        Color surface = UIManager.getColor("TextPane.background");
+        Color accent = UIManager.getColor("Component.accentColor");
+        javax.swing.border.Border thin = BorderFactory.createLineBorder(line, UIScale.scale(1));
+        toolbar.setBorder(null);
+        footer.setBorder(null);
+        document.setBorder(thin);
+        searchPanel.setBorder(null);
+        if (style == EditorTheme.Style.PAPER) {
+            toolbar.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, UIScale.scale(1), 0, line),
+                    BorderFactory.createCompoundBorder(scaledBorder(0, 0, 2, 0),
+                            BorderFactory.createMatteBorder(0, 0, UIScale.scale(1), 0, line))));
+        } else if (style == EditorTheme.Style.NOTEBOOK) {
+            document.setBorder(BorderFactory.createCompoundBorder(thin,
+                    BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, UIScale.scale(5), 0, 0, line),
+                            BorderFactory.createMatteBorder(0, UIScale.scale(1), 0, 0, accent))));
+            footer.setBorder(BorderFactory.createCompoundBorder(thin, scaledBorder(1, 0, 1, 0)));
+        } else if (style == EditorTheme.Style.STICKY) {
+            document.setBorder(BorderFactory.createMatteBorder(UIScale.scale(5), 1, 1, 1, line));
+            toolbar.setBorder(BorderFactory.createDashedBorder(accent, 3f, 2f));
+            footer.setBorder(BorderFactory.createDashedBorder(accent, 3f, 2f));
+            searchPanel.setBorder(BorderFactory.createDashedBorder(accent, 3f, 2f));
+        } else if (style == EditorTheme.Style.RETRO) {
+            document.setBorder(BorderFactory.createCompoundBorder(thin,
+                    BorderFactory.createBevelBorder(javax.swing.border.BevelBorder.LOWERED, surface, line)));
+            toolbar.setBorder(BorderFactory.createBevelBorder(javax.swing.border.BevelBorder.RAISED, surface, line));
+        } else if (style == EditorTheme.Style.TACTILE || style == EditorTheme.Style.STUDIO) {
+            document.setBorder(BorderFactory.createLineBorder(line, UIScale.scale(style.line)));
+            toolbar.setBorder(thin);
+        } else if (style == EditorTheme.Style.MICA) {
+            footer.setBorder(BorderFactory.createMatteBorder(UIScale.scale(1), 0, 0, 0, line));
+        }
+        split.setDividerSize(split.getRightComponent() == null ? 0 : dividerSize());
+        split.setBackground(style == EditorTheme.Style.MICA ? line : UIManager.getColor("Panel.background"));
+        outlineButton.setVisible(style == EditorTheme.Style.STICKY && language == LanguageId.MARKDOWN);
+        query.putClientProperty("JTextField.placeholderText", style == EditorTheme.Style.STUDIO ? "查找词（Ctrl+F）" : TextKeys.FIND_PATTERN);
+        toolbarSave.putClientProperty("JButton.buttonType",
+                style == EditorTheme.Style.CLASSIC || style == EditorTheme.Style.PAPER ? "roundRect" : null);
+        previewToggle.setIcon(style == EditorTheme.Style.PAPER || style == EditorTheme.Style.TACTILE
+                ? new ModeIndicator(style == EditorTheme.Style.TACTILE) : null);
+        previewToggle.putClientProperty("JButton.buttonType",
+                style == EditorTheme.Style.PAPER || style == EditorTheme.Style.TACTILE ? "roundRect" : null);
+        previewToggle.putClientProperty("FlatLaf.style",
+                style == EditorTheme.Style.RETRO ? "background: $Panel.background; borderWidth: 2" : null);
+        preview.setSerif(style.serif());
+        shell.revalidate();
+        shell.repaint();
     }
 
-    /** 跟随系统时在窗口获焦后比对一次注册表；结果在后台读取，避免阻塞界面。 */
+    private static final class ModeIndicator implements Icon {
+        private final boolean rocker;
+
+        ModeIndicator(boolean rocker) { this.rocker = rocker; }
+
+        @Override public int getIconWidth() { return UIScale.scale(19); }
+        @Override public int getIconHeight() { return UIScale.scale(11); }
+
+        @Override public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            AbstractButton button = (AbstractButton) component;
+            int width = getIconWidth(), height = getIconHeight(), inset = UIScale.scale(2);
+            int arc = rocker ? UIScale.scale(3) : height;
+            graphics.setColor(button.isEnabled() ? button.getForeground() : UIManager.getColor("Label.disabledForeground"));
+            graphics.drawRoundRect(x, y, width - 1, height - 1, arc, arc);
+            int thumb = height - inset * 2;
+            int left = button.isSelected() ? width - thumb - inset : inset;
+            graphics.fillRoundRect(x + left, y + inset, thumb, thumb, arc, arc);
+        }
+    }
+
     private void followSystemTheme() {
         if (!"system".equals(themeMode) || busy || checkingSystemTheme || !isDisplayable()) return;
         checkingSystemTheme = true;
@@ -552,15 +675,17 @@ public final class EditorWindow extends JFrame {
         if (on && language != LanguageId.MARKDOWN) { updateState(); return; }
         binding.finishInput();
         previewMode = on;
-        if (on) { renderPreview(); split.setRightComponent(previewScroll); }
-        else split.setRightComponent(null);
-        previewToggle.setSelected(on);
+        if (on) {
+            renderPreview();
+            if (!canSplit() && searchPanel.isVisible()) { searchPanel.setVisible(false); announceSearch(); }
+        }
         String previewName = on ? "关闭预览" : "预览 Markdown";
         previewAction.putValue(Action.NAME, previewName);
+        layoutWorkspace();
         previewToggle.getAccessibleContext().setAccessibleName(previewName);
         previewToggle.setToolTipText(previewName + "（Ctrl+E）");
         preview.pane().getAccessibleContext().setAccessibleDescription(on ? "预览已展开" : "预览已收起");
-        area.requestFocusInWindow();
+        (singlePreview ? preview.pane() : area).requestFocusInWindow();
         updateState();
     }
 
@@ -678,6 +803,7 @@ public final class EditorWindow extends JFrame {
 
     private void revealSource(int offset) {
         if (busy || binding.isComposing()) return;
+        if (singlePreview) setPreview(false);
         binding.finishInput();
         int caret = model.clampOffset(offset);
         model.setSelection(caret, caret);
@@ -687,7 +813,7 @@ public final class EditorWindow extends JFrame {
     }
 
     private void syncPreviewScroll(boolean fromSource) {
-        if (!previewMode || previewStale || syncingScroll || preview.document() == null) return;
+        if (!previewMode || split == null || split.getRightComponent() == null || previewStale || syncingScroll || preview.document() == null) return;
         txteditor.core.text.md.MdDocument doc = preview.document();
         if (doc.count() == 0 || doc.isPlain()) return;
         int source = area.viewToModel(new Point(area.getInsets().left, scroll.getViewport().getViewPosition().y));
@@ -737,6 +863,7 @@ public final class EditorWindow extends JFrame {
 
     void find(boolean previous) {
         if (busy) return;
+        if (singlePreview) showSearch(false);
         binding.finishInput();
         if (query.getText().isEmpty()) { showSearch(false); searchPanel.result.setText(TextKeys.NEED_PATTERN); return; }
         try {
@@ -770,18 +897,20 @@ public final class EditorWindow extends JFrame {
         try { offset = model.lineStart(Integer.parseInt(value.trim())); }
         catch (NumberFormatException invalid) { /* 与越界行号使用同一范围提示。 */ }
         if (offset < 0) { showError(hint); return; }
-        model.setSelection(offset, offset); binding.syncSelection(); area.requestFocusInWindow();
+        revealSource(offset);
     }
 
     private void runEdit(EditorModel.Command command) {
         if (busy || readOnly || binding.isComposing()) return;
         if (command.markdownOnly() && language != LanguageId.MARKDOWN) return;
+        if (singlePreview) setPreview(false);
         binding.finishInput();
         model.apply(command);
         binding.refresh(); area.requestFocusInWindow();
     }
 
     void replaceAll() {
+        if (singlePreview) showSearch(true);
         if (busy || readOnly || query.getText().isEmpty()) return;
         binding.finishInput();
         try {
@@ -792,6 +921,7 @@ public final class EditorWindow extends JFrame {
     }
 
     void replaceCurrent() {
+        if (singlePreview) showSearch(true);
         if (busy || readOnly) return;
         binding.finishInput();
         String pattern = query.getText();
@@ -1119,18 +1249,32 @@ public final class EditorWindow extends JFrame {
         return name == null ? file.toString() : name.toString();
     }
 
+    private String documentStats() {
+        return model.getCodePointCount() + " 个码点  |  " + model.getLineCount() + " 行  |  "
+                + language.title + "  |  UTF-8 / LF";
+    }
+
+    private void showFileInfo() {
+        JTextArea info = new JTextArea(displayName() + "\n"
+                + (file == null ? "尚未保存到文件" : file.toString()) + "\n"
+                + position.getText() + "\n" + documentStats());
+        info.setEditable(false);
+        info.setLineWrap(true);
+        info.setWrapStyleWord(true);
+        info.setColumns(44);
+        info.getAccessibleContext().setAccessibleName("文件信息");
+        JOptionPane.showMessageDialog(this, info, "文件信息", JOptionPane.INFORMATION_MESSAGE);
+    }
+
     private void updateState() {
         String name = displayName();
-        setTitle((model.isModified() ? "* " : "") + name + " — 文本编辑器");
-        documentName.setText(name);
-        documentPath.setText(file == null ? "保存后将在这里显示文件位置" : file.toString());
-        documentPath.setToolTipText(file == null ? "尚未保存到文件" : file.toString());
-        savedState.setText(readOnly ? "只读 · 仅开头" : busy ? "文件处理中…" : model.isModified() ? "● 未保存" : file == null ? "新文档" : "已保存");
+        setTitle((model.isModified() ? "* " : "") + name + (model.isModified() ? " · 未保存" : "") + " — 文本编辑器");
+        savedState.setText(readOnly ? "只读 · 仅开头" : "");
         savedState.setToolTipText(readOnly ? TextKeys.of(TextKeys.TOO_LARGE_PARTIAL, "16 MiB") : null);
         status.setText((restored ? "已恢复上次会话  |  " : "") + (busy ? "文件处理中…  " : "")
-                + model.getCodePointCount() + " 个码点  |  " + model.getLineCount() + " 行  |  "
-                + language.title + "  |  UTF-8 / LF"
+                + documentStats()
                 + (Boolean.TRUE.equals(area.getClientProperty(SyntaxPainter.LIMITED)) ? "  |  " + TextKeys.STYLING_TOO_LARGE : ""));
+        status.getAccessibleContext().setAccessibleName(status.getText());
         updatePosition();
         for (Action action : editCommands) action.setEnabled(!busy && !readOnly);
         for (Action action : markdownCommands) action.setEnabled(!busy && !readOnly && language == LanguageId.MARKDOWN);
@@ -1140,6 +1284,7 @@ public final class EditorWindow extends JFrame {
         if (previewAction != null) previewAction.setEnabled(!busy && language == LanguageId.MARKDOWN);
         if (previewToggle != null) previewToggle.setEnabled(!busy && language == LanguageId.MARKDOWN);
         boolean withinBudget = !Boolean.TRUE.equals(area.getClientProperty(SyntaxPainter.LIMITED));
+        outlineButton.setVisible(editorStyle == EditorTheme.Style.STICKY && language == LanguageId.MARKDOWN);
         if (outlineAction != null) outlineAction.setEnabled(!busy && withinBudget && language == LanguageId.MARKDOWN);
         if (foldAction != null) foldAction.setEnabled(!busy && !readOnly && withinBudget && (language == LanguageId.JAVA
                 || language == LanguageId.C || language == LanguageId.CPP || language == LanguageId.JSON));

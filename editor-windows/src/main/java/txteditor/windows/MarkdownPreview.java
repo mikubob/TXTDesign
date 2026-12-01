@@ -70,6 +70,10 @@ final class MarkdownPreview {
         return index >= 0 ? index : Math.max(0, -index - 2);
     }
 
+    private boolean serif;
+
+    void setSerif(boolean serif) { this.serif = serif; }
+
     void render(String source, boolean dark) { render(source, dark, NOTHING); }
 
     /** after 在新文档挂上之后执行（同步路径立刻执行），用来复位滚动条。 */
@@ -80,9 +84,10 @@ final class MarkdownPreview {
         }
         final int ticket = ++generation;
         final String text = source;
+        final String family = serif ? Font.SERIF : FAMILY;
         if (text.length() > ASYNC_CHARS) {
             builder.execute(() -> {
-                Built built = build(text);
+                Built built = build(text, family);
                 SwingUtilities.invokeLater(() -> {
                     if (ticket != generation) return; // 已有更新的请求，这份丢掉
                     install(built);
@@ -91,12 +96,12 @@ final class MarkdownPreview {
             });
             return;
         }
-        install(build(text));
+        install(build(text, family));
         after.run();
     }
 
     /** 排版只是纯数据变换，不碰组件，所以可以离开 EDT 跑。 */
-    private Built build(String source) {
+    private Built build(String source, String family) {
         boolean tooLarge = TextCodec.exceedsUtf8Limit(source, TextCodec.STYLING_LIMIT_BYTES);
         MdDocument parsed = MdParser.parse(tooLarge ? "" : source);
         int[] starts = new int[parsed.isPlain() ? 0 : parsed.count()];
@@ -105,7 +110,7 @@ final class MarkdownPreview {
         TokenSink tokens = new TokenSink();
         DefaultStyledDocument target = new DefaultStyledDocument();
         Style base = target.getStyle(StyleContext.DEFAULT_STYLE);
-        StyleConstants.setFontFamily(base, FAMILY);
+        StyleConstants.setFontFamily(base, family);
         StyleConstants.setFontSize(base, UIScale.scale(BODY));
         StyleConstants.setForeground(base, text);
         try {

@@ -58,6 +58,14 @@ final class MarkdownAdapter extends RecyclerView.Adapter<MarkdownAdapter.Holder>
         lexer.shutdownNow();
     }
 
+    private boolean serif;
+
+    void setSerif(boolean serif) {
+        if (this.serif == serif) return;
+        this.serif = serif;
+        notifyItemRangeChanged(0, getItemCount());
+    }
+
     MdDocument document() { return doc; }
 
     void setDocument(MdDocument value) { setDocument(value, false); }
@@ -97,7 +105,7 @@ final class MarkdownAdapter extends RecyclerView.Adapter<MarkdownAdapter.Holder>
         text.setClickable(clickable);
         text.setMinHeight(clickable ? dp(48) : 0);
         // 回收复用：字号、字重、缩进每项都显式复位。
-        text.setTypeface(Typeface.DEFAULT);
+        text.setTypeface(serif ? Typeface.SERIF : Typeface.DEFAULT);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         text.setPadding(0, dp(4), 0, dp(4));
         if (tooLarge) {
@@ -128,7 +136,7 @@ final class MarkdownAdapter extends RecyclerView.Adapter<MarkdownAdapter.Holder>
         int level = Math.max(1, Math.min(6, doc.level(block)));
         int[] sizes = {26, 22, 19, 17, 16, 15};
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizes[level - 1]);
-        text.setTypeface(Typeface.DEFAULT_BOLD);
+        text.setTypeface(serif ? Typeface.SERIF : Typeface.DEFAULT, Typeface.BOLD);
         text.setPadding(0, dp(level <= 2 ? 12 : 8), 0, dp(4));
         text.setText(inline(block));
     }

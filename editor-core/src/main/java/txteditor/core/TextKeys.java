@@ -39,6 +39,15 @@ public final class TextKeys {
     public static final String INSERT_TASK = "插入待办";
     public static final String INSERT_FENCE = "插入代码围栏";
     public static final String REPLACE_TOO_LARGE = "全部替换后的文档会超过 16 MiB，已保留原文。";
+    public static final String UI_STYLE = "界面风格";
+    public static final String STYLE_CLASSIC = "经典";
+    public static final String STYLE_PAPER = "纸本编辑室";
+    public static final String STYLE_STUDIO = "蓝图工作台";
+    public static final String STYLE_TACTILE = "复古按键编辑器";
+    public static final String STYLE_MICA = "云母工作台";
+    public static final String STYLE_NOTEBOOK = "纸页与笔记";
+    public static final String STYLE_STICKY = "便签编辑板";
+    public static final String STYLE_RETRO = "复古机械台";
     public static final String REPLACE_ALL = "全部替换";
     public static final String REPLACED_COUNT = "search.replacedCount";
     public static final String MATCH_COUNT = "search.matchCount";

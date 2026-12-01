@@ -47,13 +47,15 @@ try {
     Run-Adb @('shell', 'cmd', 'uimode', 'night', 'no')
     Run-Adb @('shell', 'settings', 'put', 'system', 'user_rotation', '1')
     Capture 'landscape-keyboard' 'true' 'true'
+    Run-Adb @('shell', 'wm', 'size', '1600x2800')
+    Capture 'markdown-landscape-split'
     Run-Adb @('shell', 'wm', 'size', '840x1491')
     Capture 'small-landscape' 'true' 'true'
-    # 840x1491 在 640dpi 上只有 210dp 宽：配 1.5 倍字体专门盯标题栏不被副标题撑成一列。
+    # 840x1491 在 640dpi 上为 210dp 宽，配 200% 字体验证保存与查找入口。
     Run-Adb @('shell', 'settings', 'put', 'system', 'user_rotation', '0')
-    Run-Adb @('shell', 'settings', 'put', 'system', 'font_scale', '1.5')
+    Run-Adb @('shell', 'settings', 'put', 'system', 'font_scale', '2.0')
     Capture 'narrow-large-type'
-    # 大字号还要在正常宽度下验证一次（字体仍是 1.5）。
+    # 正常宽度下单独验证 200% 字体与键盘。
     Run-Adb @('shell', 'wm', 'size', $(if ($override) { $override } else { 'reset' }))
     Capture 'large-type'
     Capture 'large-type-search' 'true' 'true'

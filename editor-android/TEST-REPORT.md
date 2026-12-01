@@ -1,5 +1,23 @@
 # Android 验证记录
 
+## 2026-12-01 七款原生界面风格
+
+- `powershell -ExecutionPolicy Bypass -File .\editor-android\build.ps1 -Test` 通过。AdapterTest 7,676 项，Lint 0 错误、8 警告，APK v2 签名校验通过。调试 APK 与测试 APK 也通过构建。
+- MuMu「TXTDesign QA」Android 15 专用模拟器中，`adb -s 127.0.0.1:16800 shell am instrument -w -e appearance check txteditor.android.tests/txteditor.android.DeviceTests` 浅色和深色各通过 96 项。逐一切换八项外观，检查原文、修改状态、撤销、选区、预览和蓝图工具栏位置，旋转后复核同一编辑模型和预览状态。
+- 每种明暗模式下执行 `am force-stop txteditor.android`，再以 `-e appearance restore` 运行同一测试，均通过 7 项，覆盖已选风格和未保存的 Markdown 草稿恢复。七款风格各生成两张横屏实拍图，共 14 张，位于 `build/theme-previews/files/`。
+- `powershell -ExecutionPolicy Bypass -File .\editor-android\device-test.ps1 -Serial 127.0.0.1:16800 -TestInstance` 最终复跑通过，常规回归 118 项、强停恢复 5 项。首轮在 Markdown 最近文件滚动位置断言中止，复跑通过。
+- 本轮未验证实体机、真人中文输入法及 TalkBack。
+
+## 双端 UI 改造（2026-12-01）
+
+- `powershell -ExecutionPolicy Bypass -File .\editor-android\build.ps1 -Test` 通过，DeviceTests 所用的调试 APK 与测试 APK 同样编译通过。AdapterTest 7,676 项，Lint 0 错误、8 警告，APK v2 签名校验通过。
+- `powershell -ExecutionPolicy Bypass -File .\editor-android\device-test.ps1 -Serial emulator-5554` 在 API 37 专用模拟器上复现既有合成输入法断言，`zhong` 在候选提交前进入模型。改造前缓存 APK 同样复现，见 `build/ui-baseline/device-test-false.log`。默认测试保留这项断言。
+- 在同一模拟器分别运行 `adb -s emulator-5554 shell am instrument -w -e nonCompositionFlows true txteditor.android.tests/txteditor.android.DeviceTests`、`-e restore true`、`-e stageThree true`，通过 116、5、10 项。定向检查覆盖查找替换、撤销、实际 SAF 取消、保存失败、强杀恢复及损坏恢复副本的回退。
+- 定向运行 `adb -s emulator-5554 shell am instrument -w -e markdownLayout narrow txteditor.android.tests/txteditor.android.DeviceTests`，单区通过 19 项。把模拟器设为 1600×2800 并运行同一命令的 `-e markdownLayout wide`，横屏分屏通过 17 项。验证单区保留选区和源码锚点、预览块定位，以及分屏双向滚动。
+- `powershell -ExecutionPolicy Bypass -File .\editor-android\preview.ps1 -Serial emulator-5554` 的 12 组布局生成 14 张真实屏幕截图，包含明暗、横竖屏、Markdown 单区／分屏、210 dp 窄屏及 200% 字体与键盘组合。大字体键盘场景执行 8 项断言，覆盖跨两行的查找命中完整位于正文视口内。
+- 同一模拟器、相同样例和 100% 字体下，竖屏首屏可见非空视觉行从 9 增至 10，最后一行完整出现。改造前截图在 `build/ui-baseline/`，改造后在 `build/previews/`。
+- 真人中文输入法、TalkBack 和中端 Android 实机的按键到重绘延迟未实测。
+
 ## v1.9.0 发布复验（2026-12-01）
 
 - `editor-android/device-test.ps1 -Serial emulator-5554` 调用的 `build.ps1 -Test` 通过。AdapterTest 7,676 项，Lint 0 错误、10 警告，APK v2 签名校验通过。

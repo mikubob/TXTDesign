@@ -1,5 +1,19 @@
 # Windows 验证记录
 
+## 2026-12-01 七款原生界面风格
+
+- `powershell -ExecutionPolicy Bypass -File .\editor-windows\build.ps1 -GuiTest` 通过。CoreTest 48,585 项、TextTest 8,045 项、DesktopTest 301 项、125% GuiTest 1,288 项。用 `-Dflatlaf.uiScale=1.5` 重跑 GuiTest，1,279 项通过。
+- 明暗下逐一切换经典和七款风格，检查菜单选中、偏好落盘、文档文本、修改状态、UTF-16 选区、预览模式、撤销和新窗口恢复。两套色板的正文和语法文字在各自编辑区底色上通过 4.5:1 对比度检查。
+- 另用两个独立 JVM、同一临时偏好目录经真实菜单保存并重开，确认复古机械台与深色模式均已恢复。
+- 七款风格各生成明暗 Swing 组件渲染图，存于 `build/preview-style-*.png`，150% 图带 `-150`。日志仍有 JDK `WInputMethod.openCandidateWindow` 候选窗异常，真人输入法未复测。
+
+## 双端 UI 改造（2026-12-01）
+
+- `powershell -ExecutionPolicy Bypass -File .\editor-windows\build.ps1 -GuiTest` 通过。CoreTest 48,585 项，TextTest 8,045 项，DesktopTest 301 项，125% GuiTest 860 项。从本模块运行 `java -ea '-Dflatlaf.uiScale=1.5' -cp 'build/classes;build/test-classes;build/core-classes;libs/flatlaf-3.7.2.jar' txteditor.windows.GuiTest`，150% 通过 842 项。覆盖最近文件下拉、查找与分屏并存、最小窗口单区切换及返回查找焦点，也执行了既有文件保护和会话恢复回归。
+- 同一机器、窗口目标尺寸 1080×780、相同样例和字号下，正文视口可容纳的完整行高在 125% 从 16 增至 26，在 150% 从 14 增至 24。改造前后渲染位于 `build/ui-baseline/run/build/` 和 `build/`，并新增 `preview-markdown-search*.png`、`preview-markdown-compact*.png`。
+- 在同一 JDK 21、125% 缩放下运行改造前后的 `txteditor.windows.DesktopBenchmark`，每组预热 10 次、记录 30 次。插入一个字符至同步重绘的中位数（1,000 / 10,000 / 100,000 个 UTF-16 单元）从 6.130 / 6.288 / 19.398 ms 变为 9.535 / 5.474 / 16.464 ms。100,000 单元组仍超过 16 ms 目标。此计时从 EDT 上的编辑调用开始，日志在 `build/ui-baseline/ui-benchmark.csv` 与 `build/ui-benchmark.csv`。
+- 归档日志仍出现 JDK 的 `WInputMethod.openCandidateWindow` 候选窗异常，改造前后均复现。真人候选操作和屏幕阅读器未实测。
+
 ## v1.9.0 发布复验（2026-12-01）
 
 - `editor-core/build.ps1`、`editor-windows/build.ps1 -GuiTest` 通过。CoreTest 48,585 项，TextTest 8,045 项，DesktopTest 301 项，125% 和 150% GuiTest 各 821 项。

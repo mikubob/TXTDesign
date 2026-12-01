@@ -40,24 +40,29 @@ public final class MainActivity extends AppCompatActivity {
             R.id.replace_toggle, R.id.find_next, R.id.find_previous, R.id.replace_one, R.id.replace_all,
             R.id.pattern, R.id.replacement, R.id.editor, R.id.mode_source, R.id.mode_preview};
     private EditorViewModel state;
+    private EditorAppearance appearance;
+    private EditorAppearance.Style editorStyle;
+    private MaterialButton outlineButton;
+    private static final String STYLE_PREF = "editorStyle";
+    private boolean classicLightStatus, classicLightNavigation;
     private CoreEditText editor;
     private EditText pattern, replacement;
     private HighlightController highlight;
     private PreviewController preview;
     private View[] controls;
-    private View root, searchPanel, replacePanel, searchContent, editActions, previewView, toolbar, toolbarContent;
+    private View root, searchPanel, replacePanel, searchContent, editActions, editHistory, previewView, toolbar, toolbarContent;
     private LinearLayout workspace;
-    private TextView filename, subtitle, status, matchCount;
+    private TextView filename, status, matchCount;
     private MaterialButtonToggleGroup modeGroup;
-    private MaterialButton replaceToggle, findNext, findPrevious, replaceOne, replaceAll;
+    private MaterialButton saveButton, previewButton, replaceToggle, findNext, findPrevious, replaceOne, replaceAll;
     private LanguageId appliedLanguage = LanguageId.PLAIN;
     /** 新建文档的类型；先记下来，未保存确认走完保存后仍用这一次的选择。 */
     private LanguageId newType = LanguageId.PLAIN;
     private int renderedVersion = -1;
-    private boolean settingFields, replacing, previewShown, settingMode;
+    private boolean settingFields, replacing, settingMode, imeVisible, splitAvailable;
     /** fitSearchPanel 上次生效的尺寸与状态；没变化就不用再改一遍布局（每次全局重排都会回调）。 */
-    private int fittedWidth = -1, fittedHeight = -1, fittedContent = -1;
-    private boolean fittedVisible, fittedLandscape;
+    private int fittedWidth = -1, fittedHeight = -1, fittedContent = -1, fittedWorkspace = -1;
+    private boolean fittedVisible, fittedIme;
     private String pendingUri;
     private androidx.appcompat.app.AlertDialog activeDialog;
     private final android.view.ViewTreeObserver.OnGlobalLayoutListener fitLayout = this::fitSearchPanel;
@@ -73,23 +78,30 @@ public final class MainActivity extends AppCompatActivity {
         setContentView(R.layout.main);
         root = findViewById(R.id.root);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        androidx.core.view.WindowInsetsControllerCompat barController = WindowCompat.getInsetsController(getWindow(), root);
+        classicLightStatus = barController.isAppearanceLightStatusBars();
+        classicLightNavigation = barController.isAppearanceLightNavigationBars();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
             androidx.core.graphics.Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime() | WindowInsetsCompat.Type.displayCutout());
+            imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            view.removeCallbacks(fitPanel);
+            view.post(fitPanel);
             return insets;
         });
         ViewCompat.requestApplyInsets(root);
         root.getViewTreeObserver().addOnGlobalLayoutListener(fitLayout);
         editor = findViewById(R.id.editor);
         pattern = findViewById(R.id.pattern); replacement = findViewById(R.id.replacement);
-        ((com.google.android.material.textfield.TextInputLayout) findViewById(R.id.pattern_layout)).setHint(TextKeys.FIND_PATTERN);
-        filename = findViewById(R.id.filename); subtitle = findViewById(R.id.subtitle);
+        filename = findViewById(R.id.filename);
         status = findViewById(R.id.status); matchCount = findViewById(R.id.match_count);
         searchPanel = findViewById(R.id.search_panel); replacePanel = findViewById(R.id.replace_panel);
         searchContent = findViewById(R.id.search_content); editActions = findViewById(R.id.edit_actions);
+        editHistory = findViewById(R.id.edit_history);
         previewView = findViewById(R.id.preview);
         toolbar = findViewById(R.id.toolbar);
         toolbarContent = findViewById(R.id.toolbar_content); workspace = findViewById(R.id.workspace);
+        saveButton = findViewById(R.id.save); previewButton = findViewById(R.id.mode_preview);
         modeGroup = findViewById(R.id.mode_group); replaceToggle = findViewById(R.id.replace_toggle);
         findNext = findViewById(R.id.find_next); findPrevious = findViewById(R.id.find_previous);
         replaceOne = findViewById(R.id.replace_one); replaceAll = findViewById(R.id.replace_all);
@@ -104,6 +116,16 @@ public final class MainActivity extends AppCompatActivity {
         highlight = new HighlightController(this::updateDocumentStatus);
         editor.attachHighlight(highlight);
         preview = new PreviewController(state, editor, (androidx.recyclerview.widget.RecyclerView) previewView, this::revealSource);
+        outlineButton = findViewById(R.id.outline);
+        outlineButton.setContentDescription(TextKeys.OUTLINE);
+        outlineButton.setTooltipText(TextKeys.OUTLINE);
+        outlineButton.setOnClickListener(v -> showOutline());
+        appearance = new EditorAppearance(new View[] {root, toolbar, workspace, editor, previewView, editActions,
+                searchPanel, status, modeGroup}, new MaterialButton[] {saveButton, findViewById(R.id.files),
+                findViewById(R.id.undo), findViewById(R.id.redo), findViewById(R.id.search_toggle), outlineButton,
+                findViewById(R.id.mode_source), previewButton, findPrevious, findNext,
+                findViewById(R.id.close_search), replaceToggle, replaceOne, replaceAll});
+        applyStyle(EditorAppearance.Style.read(getPreferences(MODE_PRIVATE).getString(STYLE_PREF, null)));
         modeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (settingMode || !isChecked) return;
             setMode(checkedId == R.id.mode_preview);
@@ -138,7 +160,8 @@ public final class MainActivity extends AppCompatActivity {
         findViewById(R.id.close_search).setOnClickListener(v -> showSearch(false));
         replaceToggle.setOnClickListener(v -> { replacing = !replacing; refresh(); });
         findNext.setOnClickListener(v -> find(false));
-        findPrevious.setText(TextKeys.PREVIOUS_MATCH);
+        findPrevious.setContentDescription(TextKeys.PREVIOUS_MATCH);
+        findPrevious.setTooltipText(TextKeys.PREVIOUS_MATCH);
         findPrevious.setOnClickListener(v -> find(false, true));
         replaceAll.setText(TextKeys.REPLACE_ALL);
         replaceAll.setOnClickListener(v -> replaceAll());
@@ -163,6 +186,8 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void refresh() {
+        outlineButton.setEnabled(!state.busy);
+        updateOutlineVisibility(root.getWidth());
         if (state.language != appliedLanguage) {
             editor.expandFold();
             appliedLanguage = state.language;
@@ -199,16 +224,15 @@ public final class MainActivity extends AppCompatActivity {
         }
         applyMode();
         filename.setText(getString(R.string.document_title, state.name, state.core.isModified() ? " *" : ""));
-        subtitle.setText(getString(R.string.subtitle_language, state.language.title));
+        ViewCompat.setStateDescription(filename, getString(state.core.isModified() ? R.string.unsaved : R.string.saved));
         updateDocumentStatus();
-        searchPanel.setVisibility(state.search && !isPreview() ? View.VISIBLE : View.GONE);
         replacePanel.setVisibility(replacing ? View.VISIBLE : View.GONE);
         replaceToggle.setText(replacing ? R.string.hide_replace : R.string.show_replace);
         replaceToggle.setIconResource(replacing ? R.drawable.ic_collapse : R.drawable.ic_expand);
         ViewCompat.setStateDescription(findViewById(R.id.search_toggle), getString(state.search ? R.string.state_expanded : R.string.state_collapsed));
         ViewCompat.setStateDescription(replaceToggle, getString(replacing ? R.string.state_expanded : R.string.state_collapsed));
-        searchPanel.removeCallbacks(fitPanel);
-        searchPanel.post(fitPanel);
+        root.removeCallbacks(fitPanel);
+        root.post(fitPanel);
         for (View control : controls) control.setEnabled(!state.busy);
         updateFindButtons();
         findViewById(R.id.undo).setEnabled(!state.busy && state.core.canUndo());
@@ -257,41 +281,59 @@ public final class MainActivity extends AppCompatActivity {
 
     private void updateDocumentStatus() {
         if (state.busy) { status.setText(R.string.file_busy); return; }
+        String stats = documentStats();
+        status.setText(highlight.isLimited() ? TextKeys.STYLING_TOO_LARGE + "  ·  " + stats : stats);
+    }
+
+    private String documentStats() {
         int caret = editor.statusCaret();
         int line = state.core.lineAt(caret);
         int column = caret - state.core.lineStart(line) + 1;
-        String stats = getString(R.string.document_status, state.core.getCodePointCount(), state.core.getLineCount(),
-                line, column, getString(state.core.isModified() ? R.string.unsaved : R.string.saved));
-        status.setText(highlight.isLimited() ? TextKeys.STYLING_TOO_LARGE + "  ·  " + stats : stats);
+        return getString(R.string.document_status, line, column, state.core.getCodePointCount(), state.core.getLineCount());
     }
 
     private boolean isPreview() {
         return state.language == LanguageId.MARKDOWN && state.viewMode == EditorViewModel.PREVIEW;
     }
 
-    /** 源码常驻，Markdown 预览作为同屏第二块；编辑时预览按 textVersion 防抖重排。 */
     private void applyMode() {
         boolean markdown = state.language == LanguageId.MARKDOWN;
-        boolean live = isPreview();
+        boolean live = isPreview() && (splitAvailable || !imeVisible && !state.search);
+        boolean sourceVisible = !live || splitAvailable;
+        boolean sourceWasVisible = editor.getVisibility() == View.VISIBLE;
+        if (sourceWasVisible && !sourceVisible && ViewCompat.isLaidOut(editor) && editor.getLayout() != null)
+            rememberSourcePosition();
+        editor.setVisibility(sourceVisible ? View.VISIBLE : View.GONE);
+        if (sourceVisible && !sourceWasVisible) {
+            int version = state.documentVersion;
+            int anchor = state.positionTop, top = state.scroll;
+            editor.post(() -> {
+                if (version != state.documentVersion || !editor.isShown()) return;
+                if (anchor > 0) preview.scrollSource(anchor);
+                else editor.restoreScroll(top);
+            });
+        }
         modeGroup.setVisibility(markdown ? View.VISIBLE : View.GONE);
+        editHistory.setVisibility(markdown && fittedWidth > 0
+                && fittedWidth < 336 * getResources().getDisplayMetrics().density ? View.GONE : View.VISIBLE);
         preview.update(live);
+        searchPanel.setVisibility(state.search ? View.VISIBLE : View.GONE);
         int checked = live ? R.id.mode_preview : R.id.mode_source;
         if (modeGroup.getCheckedButtonId() != checked) {
             settingMode = true;
             modeGroup.check(checked);
             settingMode = false;
         }
-        if (!live && previewShown) editor.post(() -> editor.restoreScroll(state.scroll));
-        previewShown = live;
     }
 
     private void revealSource(int offset) {
         if (state.busy || editor.isComposing()) return;
+        if (editor.getVisibility() == View.GONE) setMode(false);
         editor.sync(false);
         int caret = state.core.clampOffset(offset);
         state.core.setSelection(caret, caret);
         editor.render(); editor.requestFocus();
-        preview.scrollSource(caret);
+        editor.post(() -> preview.scrollSource(caret));
     }
 
     private void showOutline() {
@@ -324,14 +366,18 @@ public final class MainActivity extends AppCompatActivity {
         if (!preview) this.preview.saveScroll();
         editor.sync(true);
         captureFields();
+        if (preview && !splitAvailable) state.search = false;
         state.viewMode = preview ? EditorViewModel.PREVIEW : EditorViewModel.SOURCE;
         state.edited(false);
         refresh();
-        if (preview) ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(editor.getWindowToken(), 0);
+        if (preview) {
+            ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(root.getWindowToken(), 0);
+        }
         else editor.requestFocus();
     }
 
     private void showSearch(boolean show) {
+        if (show && editor.getVisibility() == View.GONE) setMode(false);
         editor.sync(true); state.search = show;
         if (!show) {
             editor.requestFocus();
@@ -344,56 +390,136 @@ public final class MainActivity extends AppCompatActivity {
     private void fitSearchPanel() {
         int height = root.getHeight() - root.getPaddingTop() - root.getPaddingBottom();
         if (height <= 0) return;
-        int width = root.getWidth();
+        int width = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
         int content = searchContent.getHeight();
-        boolean visible = searchPanel.getVisibility() == View.VISIBLE;
-        boolean landscape = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        // 全局重排会在键盘每帧动画、每次 setVisibility 后触发；尺寸和面板状态都没变就没必要再算一遍。
+        int workspaceHeight = workspace.getHeight();
+        boolean visible = state.search;
+        // Insets 和工具栏都可能改变正文可用高度，定尺寸之前先等实际布局。
         if (width == fittedWidth && height == fittedHeight && content == fittedContent
-                && visible == fittedVisible && landscape == fittedLandscape) return;
+                && workspaceHeight == fittedWorkspace && visible == fittedVisible && imeVisible == fittedIme) return;
         fittedWidth = width; fittedHeight = height; fittedContent = content;
-        fittedVisible = visible; fittedLandscape = landscape;
+        fittedWorkspace = workspaceHeight; fittedVisible = visible; fittedIme = imeVisible;
         float density = getResources().getDisplayMetrics().density;
+        float fontScale = getResources().getConfiguration().fontScale;
         boolean compact = height < 300 * density;
-        subtitle.setVisibility(compact || width < 300 * density ? View.GONE : View.VISIBLE);
-        status.setVisibility(compact ? View.GONE : View.VISIBLE);
-        // 预览分屏时源码仍可编辑，撤销与查找保持可用。
-        boolean hideActions = compact && (landscape || height < 240 * density);
+        boolean saveIcon = width < (fontScale > 1.3f ? 360 : 300) * density;
+        String saveLabel = saveIcon ? "" : getString(R.string.save);
+        if (!saveLabel.contentEquals(saveButton.getText())) {
+            saveButton.setText(saveLabel);
+            int target = Math.round(48 * density);
+            saveButton.setMinWidth(saveIcon ? target : Math.round(80 * density));
+            android.view.ViewGroup.LayoutParams params = saveButton.getLayoutParams();
+            params.width = saveIcon ? target : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            saveButton.setLayoutParams(params);
+            saveButton.setIconPadding(Math.round((saveIcon ? 0 : 6) * density));
+        }
+        boolean tightType = width < 272 * density && fontScale > 1.3f;
+        status.setVisibility(imeVisible || compact || tightType ? View.GONE : View.VISIBLE);
+        boolean hideActions = imeVisible && (visible || compact) || height < 240 * density;
         editActions.setVisibility(hideActions ? View.GONE : View.VISIBLE);
-        // A very short IME window needs the remaining height for actual text lines.
         toolbar.setVisibility(height < 160 * density ? View.GONE : View.VISIBLE);
-        int toolbarHeight = Math.round((compact ? 48 : 64) * density);
+        updateOutlineVisibility(width);
+        boolean compactToolbar = compact || editorStyle == EditorAppearance.Style.STUDIO || editorStyle == EditorAppearance.Style.MICA;
+        int toolbarHeight = Math.round((compactToolbar ? 48 : 56) * density);
         if (toolbar.getMinimumHeight() != toolbarHeight) toolbar.setMinimumHeight(toolbarHeight);
-        int toolbarPadding = Math.round((compact ? 0 : 8) * density);
+        int toolbarPadding = Math.round((compactToolbar ? 0 : 4) * density);
         if (toolbarContent.getPaddingTop() != toolbarPadding)
             toolbarContent.setPadding(toolbarContent.getPaddingLeft(), toolbarPadding, toolbarContent.getPaddingRight(), toolbarPadding);
-        int vertical = Math.round((height < 200 * density ? 2 : compact ? 8 : 20) * density);
-        if (editor.getPaddingTop() != vertical) editor.setPadding(editor.getPaddingLeft(), vertical, editor.getPaddingRight(), vertical);
-        workspace.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams body = (LinearLayout.LayoutParams) editor.getLayoutParams();
-        int bodyWidth = landscape ? 0 : LinearLayout.LayoutParams.MATCH_PARENT;
-        int bodyHeight = landscape ? LinearLayout.LayoutParams.MATCH_PARENT : 0;
-        if (body.width != bodyWidth || body.height != bodyHeight) {
-            body.width = bodyWidth; body.height = bodyHeight; editor.setLayoutParams(body);
+        int vertical = Math.round((height < 200 * density ? 2 : compact || imeVisible ? 8 : 16) * density);
+        // 左内边距包含 CoreEditText 给行号保留的宽度。
+        if (editor.getPaddingTop() != vertical)
+            editor.setPadding(editor.getPaddingLeft(), vertical, editor.getPaddingRight(), vertical);
+        com.google.android.material.textfield.TextInputLayout patternLayout = findViewById(R.id.pattern_layout);
+        int clear = width < 272 * density ? com.google.android.material.textfield.TextInputLayout.END_ICON_NONE
+                : com.google.android.material.textfield.TextInputLayout.END_ICON_CLEAR_TEXT;
+        if (patternLayout.getEndIconMode() != clear) patternLayout.setEndIconMode(clear);
+
+        boolean canSplit = width >= (visible ? 960 : 640) * density && height >= 350 * density && !imeVisible;
+        boolean dockSearch = visible && width >= 560 * density && (canSplit || width > height);
+        boolean horizontalWorkspace = canSplit || dockSearch;
+        workspace.setOrientation(horizontalWorkspace ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        int bodyWidth = horizontalWorkspace ? 0 : LinearLayout.LayoutParams.MATCH_PARENT;
+        int bodyHeight = horizontalWorkspace ? LinearLayout.LayoutParams.MATCH_PARENT : 0;
+        for (View pane : new View[] {editor, previewView}) {
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) pane.getLayoutParams();
+            int divider = canSplit && pane == previewView && editorStyle != EditorAppearance.Style.CLASSIC
+                    ? Math.round((editorStyle == EditorAppearance.Style.STUDIO ? 3 : 1) * density) : 0;
+            if (params.width != bodyWidth || params.height != bodyHeight || params.getMarginStart() != divider) {
+                params.width = bodyWidth; params.height = bodyHeight; params.setMarginStart(divider);
+                pane.setLayoutParams(params);
+            }
         }
-        LinearLayout.LayoutParams second = (LinearLayout.LayoutParams) previewView.getLayoutParams();
-        if (second.width != bodyWidth || second.height != bodyHeight) {
-            second.width = bodyWidth; second.height = bodyHeight; previewView.setLayoutParams(second);
-        }
-        int panelWidth = landscape ? Math.min(Math.round(320 * density), (int) (workspace.getWidth() * 0.45f)) : LinearLayout.LayoutParams.MATCH_PARENT;
-        int panelHeight = landscape ? LinearLayout.LayoutParams.MATCH_PARENT : Math.min(content,
-                Math.max(Math.round(48 * density), workspace.getHeight() - Math.round(96 * density)));
+        int panelWidth = dockSearch ? Math.min(Math.round(320 * density), (int) (width * 0.45f)) : LinearLayout.LayoutParams.MATCH_PARENT;
+        int sourceHeight = Math.max(Math.round((imeVisible && fontScale > 1.3f ? 124 : 104) * density),
+                2 * editor.getLineHeight() + editor.getTotalPaddingTop() + editor.getTotalPaddingBottom());
+        int panelHeight = dockSearch ? LinearLayout.LayoutParams.MATCH_PARENT : Math.min(content,
+                Math.max(Math.round(48 * density), workspaceHeight - sourceHeight));
         if (panelHeight != 0 && (searchPanel.getLayoutParams().width != panelWidth || searchPanel.getLayoutParams().height != panelHeight)) {
             android.view.ViewGroup.LayoutParams params = searchPanel.getLayoutParams();
             params.width = panelWidth; params.height = panelHeight; searchPanel.setLayoutParams(params);
         }
+        if (splitAvailable != canSplit) {
+            splitAvailable = canSplit;
+            previewButton.setText(canSplit ? R.string.mode_split : R.string.mode_preview);
+            previewButton.setContentDescription(getString(canSplit ? R.string.mode_split_description : R.string.mode_preview_description));
+        }
+        applyMode();
+    }
+
+    private void rememberSourcePosition() {
+        state.positionTop = preview.topSourceOffset();
+        state.scroll = editor.getScrollY();
     }
 
     private void captureFields() {
         state.pattern = pattern.getText().toString(); state.replacement = replacement.getText().toString();
-        state.positionTop = preview.topSourceOffset();
+        if (editor.getVisibility() == View.VISIBLE) rememberSourcePosition();
         state.recentTop = -1;
-        state.scroll = editor.getScrollY(); // 编辑区常驻，预览分屏时滚动位置照常记录
+    }
+
+    private void applyStyle(EditorAppearance.Style style) {
+        editorStyle = style;
+        appearance.apply(style);
+        boolean light = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                != android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        androidx.core.view.WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), root);
+        bars.setAppearanceLightStatusBars(style == EditorAppearance.Style.CLASSIC ? classicLightStatus : light);
+        bars.setAppearanceLightNavigationBars(style == EditorAppearance.Style.CLASSIC ? classicLightNavigation : light);
+        preview.setSerif(style.serif());
+        LinearLayout layout = (LinearLayout) root;
+        int target = style == EditorAppearance.Style.STUDIO ? 1 : 2;
+        if (layout.indexOfChild(editActions) != target) {
+            layout.removeView(editActions);
+            layout.addView(editActions, target);
+        }
+        filename.setTypeface(style.serif() ? android.graphics.Typeface.SERIF : android.graphics.Typeface.DEFAULT,
+                android.graphics.Typeface.BOLD);
+        updateOutlineVisibility(root.getWidth());
+        fittedWidth = -1;
+        root.post(fitPanel);
+    }
+
+    private void updateOutlineVisibility(int width) {
+        float density = getResources().getDisplayMetrics().density;
+        float fontScale = getResources().getConfiguration().fontScale;
+        boolean visible = editorStyle == EditorAppearance.Style.STICKY && state.language == LanguageId.MARKDOWN
+                && width >= (fontScale > 1.3f ? 400 : 320) * density;
+        outlineButton.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
+    private void chooseStyle() {
+        EditorAppearance.Style[] styles = EditorAppearance.Style.values();
+        String[] titles = new String[styles.length];
+        for (int i = 0; i < styles.length; i++) titles[i] = styles[i].title;
+        showDialog(new MaterialAlertDialogBuilder(this).setTitle(TextKeys.UI_STYLE)
+                .setSingleChoiceItems(titles, editorStyle.ordinal(), (dialog, index) -> {
+                    if (styles[index] != editorStyle) {
+                        applyStyle(styles[index]);
+                        getPreferences(MODE_PRIVATE).edit().putString(STYLE_PREF, editorStyle.name()).apply();
+                    }
+                    dialog.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     private void filesMenu(View anchor) {
@@ -416,15 +542,18 @@ public final class MainActivity extends AppCompatActivity {
             if (!command.markdownOnly() || state.language == LanguageId.MARKDOWN)
                 menu.getMenu().add(0, 20 + command.ordinal(), 9, command.title);
         }
-        if (editActions.getVisibility() == View.GONE) {
-            if (!isPreview()) {
+        menu.getMenu().add(0, 14, 8, R.string.document_info);
+        menu.getMenu().add(0, 15, 8, TextKeys.UI_STYLE);
+        if (editActions.getVisibility() == View.GONE || editHistory.getVisibility() == View.GONE) {
+            if (editor.getVisibility() == View.VISIBLE) {
                 menu.getMenu().add(0, 5, 5, R.string.undo).setEnabled(state.core.canUndo());
                 menu.getMenu().add(0, 6, 6, R.string.redo).setEnabled(state.core.canRedo());
-                menu.getMenu().add(0, 7, 7, state.search ? R.string.search_panel_close : R.string.search_panel_open);
             }
-            if (state.language == LanguageId.MARKDOWN) {
-                menu.getMenu().add(0, 8, 8, isPreview() ? R.string.preview_hide : R.string.preview_show);
-            }
+        }
+        if (editActions.getVisibility() == View.GONE) {
+            menu.getMenu().add(0, 7, 7, state.search ? R.string.search_panel_close : R.string.search_panel_open);
+            if (state.language == LanguageId.MARKDOWN) menu.getMenu().add(0, 8, 8,
+                    previewView.getVisibility() == View.VISIBLE ? R.string.mode_source : splitAvailable ? R.string.mode_split : R.string.preview_show);
         }
         menu.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
@@ -434,6 +563,7 @@ public final class MainActivity extends AppCompatActivity {
             }
             if (id >= 20) {
                 if (editor.isComposing() || state.busy) return true;
+                if (editor.getVisibility() == View.GONE) setMode(false);
                 editor.sync(false);
                 state.core.apply(EditorModel.Command.values()[id - 20]);
                 editor.render(); editor.requestFocus(); captureFields(); state.edited(true); refresh(); hideMatchCount();
@@ -447,10 +577,17 @@ public final class MainActivity extends AppCompatActivity {
                 case 5: history(false); break;
                 case 6: history(true); break;
                 case 7: showSearch(!state.search); break;
-                case 8: setMode(!isPreview()); break;
+                case 8: setMode(previewView.getVisibility() != View.VISIBLE); break;
                 case 10: goToLine(); break;
                 case 11: showOutline(); break;
                 case 12: state.lineNumbers = !state.lineNumbers; editor.setLineNumbers(state.lineNumbers); break;
+                case 15: chooseStyle(); break;
+                case 14:
+                    showDialog(new MaterialAlertDialogBuilder(this).setTitle(R.string.document_info)
+                            .setMessage(state.name + "\n" + state.language.title + "\n" + documentStats()
+                                    + (state.uri.isEmpty() ? "" : "\n" + state.uri))
+                            .setPositiveButton(android.R.string.ok, null));
+                    break;
                 case 13:
                     if (!editor.isComposing() && !editor.toggleFold())
                         Toast.makeText(this, TextKeys.NO_FOLD, Toast.LENGTH_SHORT).show();
@@ -487,7 +624,7 @@ public final class MainActivity extends AppCompatActivity {
         replaceAll.setEnabled(ready);
     }
 
-    private void hideMatchCount() { matchCount.setVisibility(View.GONE); }
+    private void hideMatchCount() { matchCount.setText(""); }
 
     private void find(boolean replace) { find(replace, false); }
 
@@ -508,6 +645,19 @@ public final class MainActivity extends AppCompatActivity {
             }
             if (replace) state.core.replace(start, end, state.replacement);
             editor.render(); editor.requestFocus(); state.edited(replace); refresh();
+            int matchStart = state.core.getSelectionStart(), matchEnd = state.core.getSelectionEnd();
+            int version = state.documentVersion;
+            editor.post(() -> {
+                android.text.Layout layout = editor.getLayout();
+                if (layout == null || version != state.documentVersion || state.core.getSelectionStart() != matchStart
+                        || state.core.getSelectionEnd() != matchEnd) return;
+                int first = layout.getLineForOffset(matchStart);
+                int last = layout.getLineForOffset(Math.max(matchStart, matchEnd - 1));
+                int top = layout.getLineTop(first), bottom = layout.getLineBottom(last);
+                int scroll = editor.getScrollY();
+                int height = editor.getHeight() - editor.getTotalPaddingTop() - editor.getTotalPaddingBottom();
+                if (top < scroll || bottom > scroll + height) editor.restoreScroll(top);
+            });
             showMatchCount(state.core.countMatches(needle));
         } catch (IllegalArgumentException error) { Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show(); }
     }
@@ -528,7 +678,6 @@ public final class MainActivity extends AppCompatActivity {
 
     private void showSearchResult(String message) {
         matchCount.setText(message);
-        matchCount.setVisibility(View.VISIBLE);
     }
 
     private void goToLine() {
@@ -553,9 +702,8 @@ public final class MainActivity extends AppCompatActivity {
             catch (NumberFormatException invalid) { /* 与越界行号使用同一范围提示。 */ }
             if (offset < 0) { input.setError(hint); return; }
             dialog.dismiss();
-            state.core.setSelection(offset, offset);
-            editor.render(); editor.requestFocus(); editor.bringPointIntoView(offset); captureFields();
-            state.persist();
+            revealSource(offset);
+            editor.post(() -> { captureFields(); state.persist(); });
         });
     }
 
@@ -621,7 +769,7 @@ public final class MainActivity extends AppCompatActivity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         editor.sync(true); captureFields();
-        if (previewShown) this.preview.saveScroll();
+        preview.saveScroll();
         out.putBoolean("replacing", replacing);
         out.putInt("previewPos", preview.position());
         out.putString("pendingUri", pendingUri);
@@ -638,7 +786,7 @@ public final class MainActivity extends AppCompatActivity {
         state.observer = null;
         if (activeDialog != null) activeDialog.dismiss();
         root.getViewTreeObserver().removeOnGlobalLayoutListener(fitLayout);
-        searchPanel.removeCallbacks(fitPanel);
+        root.removeCallbacks(fitPanel);
         editor.setCaretChanged(null);
         highlight.shutdown();
         preview.close();

@@ -13,19 +13,18 @@ java -jar .\build\txteditor-windows.jar
 
 也可双击 `run.cmd`。最终 JAR 已包含共享核心、FlatLaf 类、资源、原生库和 Apache-2.0 许可；复制单个 JAR 到有 Java 的电脑即可启动，无需配置第三方 classpath。原生库正常由 FlatLaf 解压到临时目录；有执行限制的机器可能无法使用原生窗口装饰，见官方[原生库分发说明](https://www.formdev.com/flatlaf/native-libraries/)。
 
-[GitHub Releases](https://github.com/mikubob/TXTDesign/releases/latest) 提供 Windows 10/11 x64 的 NSIS 简体中文安装向导，自带 Temurin Java 21。安装范围是当前用户，可以选择目录，创建开始菜单和桌面快捷方式。覆盖安装前请保存文档并关闭 TXTDesign。构建使用 Temurin JDK 21 x64 和 NSIS 3.13，运行 `powershell -ExecutionPolicy Bypass -File .\package.ps1 -Version 1.9.0`，产物位于 `build/installer/TXTDesign-1.9.0-Setup-win-x64.exe`。NSIS 安装在默认位置时可直接运行脚本，自定义位置可传 `-Nsis` 指定编译器。安装器未使用商业代码签名证书，运行时包含 `java.desktop` 和 `java.logging`。
+[GitHub Releases](https://github.com/mikubob/TXTDesign/releases/latest) 提供 Windows 10/11 x64 的 NSIS 简体中文安装向导，自带 Temurin Java 21。安装范围是当前用户，可以选择目录，创建开始菜单和桌面快捷方式。覆盖安装前请保存文档并关闭 TXTDesign。构建使用 Temurin JDK 21 x64 和 NSIS 3.13，运行 `powershell -ExecutionPolicy Bypass -File .\package.ps1 -Version 1.10.0`，产物位于 `build/installer/TXTDesign-1.10.0-Setup-win-x64.exe`。NSIS 安装在默认位置时可直接运行脚本，自定义位置可传 `-Nsis` 指定编译器。安装器未使用商业代码签名证书，运行时包含 `java.desktop` 和 `java.logging`。
 
 从 v1.6.0 或更早的旧安装器迁移时，关闭应用后通过 Windows「已安装的应用」卸载旧版，再安装新版。草稿、主题和最近文件继续读取当前用户的会话目录。
 
 ## 界面与操作
 
-- 顶部保留文件、编辑、查找菜单与快捷键，新增视图菜单。文件 → 新建 先选类型（纯文本 / Markdown / Java / C / C++ / JSON / XML），Ctrl+N 直接建纯文本。常用工具栏提供新建、打开、蓝色保存、撤销、重做及查找 / 替换；图标有提示与无障碍名称，空历史的撤销 / 重做会禁用。
-- 统一浅色 / 深色主题、蓝色强调、中文字体层级、细边框、留白、圆角按钮和细滚动条。视图菜单提供跟随系统 / 浅色 / 深色三态，跟随系统在窗口重新获得焦点时后台读取注册表 `AppsUseLightTheme`，读取超时则保留当前主题；右上角按钮循环切换。主题、窗口几何、缩放和最近文件存在 `%LOCALAPPDATA%\TXTDesign\session\prefs.properties`，启动首帧前先装主题，避免闪白。还原点落在已拔掉的显示器时回落主屏居中。
-- 工具栏下方常驻一排最近文件标签（最多 8 个，缺失文件置灰），点一下即可切换。同样的列表也在「文件 → 最近文件」，重开会恢复光标和源码滚动位置，旧记录从文档开头打开。
-- Markdown 预览改为右侧分屏：Ctrl+E 或「预览」按钮挂上 / 卸下右侧预览，编辑停下约 0.2 秒自动重排，两侧按块联动滚动。在「视图 → Markdown 大纲」选中标题后按 Enter 或双击定位。双击预览内容或用预览右键菜单的「定位到源码」跳到对应块。分隔条可拖动。
-- 文档卡片显示文件名、完整路径提示和修改状态。路径过长时省略显示，悬停查看完整位置。底部显示码点数、行数、UTF-8 / LF、光标行列及缩放（列按 UTF-16 单元计数）。
-- 查找栏默认收起。Ctrl+F 展开查找，Ctrl+H 或工具栏展开查找替换；宽度 ≥ 960 逻辑像素时停靠右侧（上限 320），不足时回到顶部条；关闭按钮 / Escape 收回并将焦点返回正文，展开状态写入可访问描述。收起保留查找词和替换词。Enter 执行相应查找 / 替换，查找后面板显示匹配总数。
-- 正文缩放 70%–200%：底部 − / +、Ctrl+减号 / 等号、小键盘 Ctrl+− / +、Ctrl+滚轮。Ctrl+0（含小键盘）或点击百分比重置。缩放不修改文件或历史。最小窗口 720×520，矮窗口自动收起抬头、文件信息行并收紧留白，把高度留给正文。
+- 顶部是一行文件、编辑、查找和预览操作，系统标题栏显示文件名及未保存状态。工具栏「新建」直接建纯文本，「文件 → 新建」可选 Markdown、Java、C、C++、JSON 或 XML。浅色、深色和跟随系统在「视图」菜单选择，当前主题、窗口几何及缩放会随会话保存。
+- 「视图 → 界面风格」提供经典、纸本编辑室、蓝图工作台、复古按键编辑器、云母工作台、纸页与笔记、便签编辑板和复古机械台。风格独立于浅色、深色或跟随系统设置，选择后立即保存。纸本和笔记使用衬线预览，便签在工具栏提供大纲入口。
+- 「打开」直达系统文件对话框，旁边的下拉箭头和「文件 → 最近文件」列出最近 8 个文档。同名条目附带父目录，缺失文件置灰。续开恢复光标和源码滚动位置，旧记录从文档开头打开。
+- Markdown 文档使用 Ctrl+E 或工具栏的「预览／分屏」。空间足够时左右分屏，分隔条可拖动，两侧按块联动。最小窗口使用单区「编辑／预览」切换，窗口加宽后恢复分屏。停下编辑约 0.2 秒后重排预览。在「视图 → Markdown 大纲」选标题后按 Enter 或双击定位。双击预览块或选右键菜单「定位到源码」可回到对应源码。
+- Ctrl+F 或工具栏打开查找，Ctrl+H 或查找栏「替换」展开替换行。宽度 ≥ 960 逻辑像素且未启用预览时查找停靠右侧（上限 320），其余情况下使用正文上方的紧凑查找条。Escape 或关闭按钮收起并将焦点还给正文，查找词和替换词保留。Enter 查找下一处或执行单次替换，结果区给出总数。
+- 底部显示光标行列、码点数、逻辑行数、类型、UTF-8 / LF 和缩放。完整路径与统计可在「文件 → 文件信息」查看。正文缩放 70%–200%，使用底部 − / +、Ctrl+减号 / 等号、小键盘 Ctrl+− / + 或 Ctrl+滚轮，Ctrl+0 或点击百分比重置。最小窗口为 720×520 逻辑像素。
 
 其他快捷键：Ctrl+N/O/S、Ctrl+Shift+S、Ctrl+Z/Y、Ctrl+X/C/V/A、F3（下一处）、Shift+F3（上一处）、Ctrl+G（跳转到行）、Alt+F4。查找区分大小写、按字面匹配。下一处从选区末尾开始，上一处查找选区开头之前的完整命中，两个方向各最多回绕一次。空词时查找方向及替换按钮禁用。“替换当前”在当前选区等于查找词时替换，否则先查找再替换；「全部替换」从头替换非重叠命中，显示替换数，留空可删除，可一次撤销。超出 16 MiB 时保留原文。
 
@@ -51,7 +50,7 @@ powershell -ExecutionPolicy Bypass -File .\benchmark.ps1
 
 默认构建执行核心、无头适配层及安全文件回归；`-GuiTest` 加测主题、缩放、快捷键绑定、查找面板显示 / 关闭 / 焦点、可见窗口剪贴板和文件对话框，并检查普通 / 最小窗口组件边界和文本对比度。GUI 测试通过 Swing 动作和组件驱动窗口，不代替真人输入法或系统真实按键验收。
 
-预览位于 `build/preview-light.png`、`build/preview-dark.png` 和 `build/preview-*-compact.png`；150% 运行另加 `-150` 后缀。它们是**实际 Swing 组件渲染图**，不是设计稿，也不是桌面系统实拍。Robot 系统截图尝试另存为 `build/windows-screen-attempt*.png`，结果见 [TEST-REPORT.md](TEST-REPORT.md)。
+预览位于 `build/preview-light.png`、`build/preview-dark.png` 和 `build/preview-*-compact.png`；查找与预览同时打开和单区预览分别见 `build/preview-markdown-search*.png` 和 `build/preview-markdown-compact*.png`。这些图片来自实际 Swing 组件渲染，150% 布局场景另加 `-150` 后缀。七款风格的明暗分屏效果见 `build/preview-style-*.png`。Robot 系统截图尝试另存为 `build/windows-screen-attempt*.png`，结果见 [TEST-REPORT.md](TEST-REPORT.md)。
 
 ## 文本和文件保护
 

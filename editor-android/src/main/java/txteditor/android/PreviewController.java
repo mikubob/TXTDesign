@@ -16,7 +16,7 @@ final class PreviewController {
     private final MarkdownAdapter previewAdapter;
     private final Runnable rebuildPreview = this::buildPreview;
     private final Runnable syncPreview = this::syncPreviewToEditor;
-    private int documentVersion, previewVersion = -1, renderedPreviewVersion = -1, previewPos;
+    private int documentVersion, previewVersion = -1, renderedPreviewVersion = -1, previewPos = -1;
     private boolean closed, syncingScroll;
 
     PreviewController(EditorViewModel state, CoreEditText editor, RecyclerView preview, IntConsumer revealSource) {
@@ -31,7 +31,7 @@ final class PreviewController {
         editor.setOnScrollChangeListener((v, x, y, oldX, oldY) -> syncPreviewToEditor());
         preview.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView list, int dx, int dy) {
-                if (dy == 0 || !validPreview()) return;
+                if (dy == 0 || !validPreview() || editor.getVisibility() != View.VISIBLE) return;
                 int block = ((LinearLayoutManager) list.getLayoutManager()).findFirstVisibleItemPosition();
                 if (block < 0) return;
                 syncingScroll = true;
@@ -41,6 +41,8 @@ final class PreviewController {
         });
         preview.setAdapter(previewAdapter);
     }
+
+    void setSerif(boolean serif) { previewAdapter.setSerif(serif); }
 
     private boolean isPreview() {
         return state.language == LanguageId.MARKDOWN && state.viewMode == EditorViewModel.PREVIEW;
@@ -54,7 +56,7 @@ final class PreviewController {
         if (documentVersion != state.documentVersion) {
             documentVersion = state.documentVersion;
             renderedPreviewVersion = -1;
-            previewPos = 0;
+            previewPos = -1;
             previewAdapter.setDocument(null);
         }
         preview.setVisibility(visible ? View.VISIBLE : View.GONE);
@@ -81,7 +83,7 @@ final class PreviewController {
     }
 
     private void syncPreviewToEditor() {
-        if (syncingScroll || !validPreview() || editor.getLayout() == null || preview.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) return;
+        if (syncingScroll || !validPreview() || editor.getVisibility() != View.VISIBLE || editor.getLayout() == null || preview.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) return;
         int offset = topSourceOffset();
         int block = previewAdapter.document().blockAt(offset);
         LinearLayoutManager layout = (LinearLayoutManager) preview.getLayoutManager();
@@ -118,13 +120,18 @@ final class PreviewController {
             previewAdapter.setDocument(document);
             renderedPreviewVersion = version;
             if (document.isPlain()) preview.scrollToPosition(Math.max(0, previewPos));
-            else preview.post(syncPreview);
+            else if (editor.getVisibility() == View.VISIBLE) preview.post(syncPreview);
+            else {
+                int block = previewPos >= 0 ? previewPos : document.blockAt(state.positionTop);
+                if (document.count() > 0) preview.scrollToPosition(Math.max(0, Math.min(block, document.count() - 1)));
+            }
         });
     }
 
     void saveScroll() {
         RecyclerView.LayoutManager manager = preview.getLayoutManager();
-        if (manager instanceof LinearLayoutManager) previewPos = ((LinearLayoutManager) manager).findFirstVisibleItemPosition();
+        int position = ((LinearLayoutManager) manager).findFirstVisibleItemPosition();
+        if (preview.getVisibility() == View.VISIBLE && position >= 0) previewPos = position;
     }
 
 }

@@ -338,24 +338,24 @@ final class SyntaxPainter {
     static Color color(byte type, boolean dark) {
         switch (type) {
             case TokenType.KEYWORD: return dark ? new Color(0xC586C0) : new Color(0xAF00DB);
-            case TokenType.TYPE: return dark ? new Color(0x4EC9B0) : new Color(0x267F99);
-            case TokenType.LITERAL: return dark ? new Color(0x569CD6) : new Color(0x0033B3);
-            case TokenType.NUMBER: return dark ? new Color(0xB5CEA8) : new Color(0x098658);
+            case TokenType.TYPE: return dark ? new Color(0x4EC9B0) : new Color(0x206B83);
+            case TokenType.LITERAL: return dark ? new Color(0x6CACDF) : new Color(0x0033B3);
+            case TokenType.NUMBER: return dark ? new Color(0xB5CEA8) : new Color(0x067249);
             case TokenType.STRING: return dark ? new Color(0xCE9178) : new Color(0xA31515);
             case TokenType.CHAR: return dark ? new Color(0xCE9178) : new Color(0xA31515);
-            case TokenType.COMMENT: return dark ? new Color(0x6A9955) : new Color(0x008000);
+            case TokenType.COMMENT: return dark ? new Color(0x89B575) : new Color(0x007500);
             case TokenType.ANNOTATION: return dark ? new Color(0xDCDCAA) : new Color(0x6B6B00);
             case TokenType.PREPROCESSOR: return dark ? new Color(0x9CDCFE) : new Color(0x6B6B6B);
             case TokenType.OPERATOR: return dark ? new Color(0xD4D4D4) : new Color(0x383838);
-            case TokenType.TAG: return dark ? new Color(0x569CD6) : new Color(0x800000);
-            case TokenType.ATTRIBUTE: return dark ? new Color(0x9CDCFE) : new Color(0xB35C00);
+            case TokenType.TAG: return dark ? new Color(0x6CACDF) : new Color(0x800000);
+            case TokenType.ATTRIBUTE: return dark ? new Color(0x9CDCFE) : new Color(0x985000);
             case TokenType.HEADING: return dark ? new Color(0x60A5FA) : new Color(0x1D4ED8);
             case TokenType.LINK: return dark ? new Color(0x60A5FA) : new Color(0x1D4ED8);
             case TokenType.CODE: return dark ? new Color(0xCE9178) : new Color(0xA31515);
-            case TokenType.LIST_MARKER: return dark ? new Color(0x60A5FA) : new Color(0x2563EB);
-            case TokenType.QUOTE: return dark ? new Color(0x94A3B8) : new Color(0x64748B);
-            case TokenType.TABLE: return dark ? new Color(0x94A3B8) : new Color(0x64748B);
-            case TokenType.MARKER: return dark ? new Color(0x94A3B8) : new Color(0x94A3B8);
+            case TokenType.LIST_MARKER: return dark ? new Color(0x60A5FA) : new Color(0x1D52C4);
+            case TokenType.QUOTE: return dark ? new Color(0x94A3B8) : new Color(0x526279);
+            case TokenType.TABLE: return dark ? new Color(0x94A3B8) : new Color(0x526279);
+            case TokenType.MARKER: return dark ? new Color(0x94A3B8) : new Color(0x526279);
             default: return null;
         }
     }

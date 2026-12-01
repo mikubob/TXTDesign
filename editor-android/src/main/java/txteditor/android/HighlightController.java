@@ -361,43 +361,43 @@ final class HighlightController {
 
     static {
         LIGHT[TokenType.KEYWORD] = 0xFFAF00DB;
-        LIGHT[TokenType.TYPE] = 0xFF267F99;
+        LIGHT[TokenType.TYPE] = 0xFF206B83;
         LIGHT[TokenType.LITERAL] = 0xFF0000FF;
-        LIGHT[TokenType.NUMBER] = 0xFF098658;
+        LIGHT[TokenType.NUMBER] = 0xFF067249;
         LIGHT[TokenType.STRING] = 0xFFA31515;
         LIGHT[TokenType.CHAR] = 0xFFA31515;
-        LIGHT[TokenType.COMMENT] = 0xFF008000;
+        LIGHT[TokenType.COMMENT] = 0xFF007500;
         LIGHT[TokenType.ANNOTATION] = 0xFF6B6B00;
         LIGHT[TokenType.PREPROCESSOR] = 0xFF6B6B6B;
         LIGHT[TokenType.OPERATOR] = 0xFF1A2130;
         LIGHT[TokenType.TAG] = 0xFF800000;
         LIGHT[TokenType.ATTRIBUTE] = 0xFFA31515;
         LIGHT[TokenType.HEADING] = 0xFF2859BD;
-        LIGHT[TokenType.LINK] = 0xFF0B5FD0;
+        LIGHT[TokenType.LINK] = 0xFF084FBA;
         LIGHT[TokenType.CODE] = 0xFFA31515;
-        LIGHT[TokenType.MARKER] = 0xFF8A94A6;
-        LIGHT[TokenType.LIST_MARKER] = 0xFF8A94A6;
-        LIGHT[TokenType.QUOTE] = 0xFF8A94A6;
-        LIGHT[TokenType.TABLE] = 0xFF8A94A6;
+        LIGHT[TokenType.MARKER] = 0xFF526279;
+        LIGHT[TokenType.LIST_MARKER] = 0xFF526279;
+        LIGHT[TokenType.QUOTE] = 0xFF526279;
+        LIGHT[TokenType.TABLE] = 0xFF526279;
 
         DARK[TokenType.KEYWORD] = 0xFFC586C0;
         DARK[TokenType.TYPE] = 0xFF4EC9B0;
-        DARK[TokenType.LITERAL] = 0xFF569CD6;
+        DARK[TokenType.LITERAL] = 0xFF6CACDF;
         DARK[TokenType.NUMBER] = 0xFFB5CEA8;
         DARK[TokenType.STRING] = 0xFFCE9178;
         DARK[TokenType.CHAR] = 0xFFCE9178;
-        DARK[TokenType.COMMENT] = 0xFF6A9955;
+        DARK[TokenType.COMMENT] = 0xFF89B575;
         DARK[TokenType.ANNOTATION] = 0xFFDCDCAA;
         DARK[TokenType.PREPROCESSOR] = 0xFF9CDCFE;
         DARK[TokenType.OPERATOR] = 0xFFD4D4D4;
-        DARK[TokenType.TAG] = 0xFF569CD6;
+        DARK[TokenType.TAG] = 0xFF6CACDF;
         DARK[TokenType.ATTRIBUTE] = 0xFF9CDCFE;
         DARK[TokenType.HEADING] = 0xFF9CDCFE;
         DARK[TokenType.LINK] = 0xFF4FA3FF;
         DARK[TokenType.CODE] = 0xFFCE9178;
-        DARK[TokenType.MARKER] = 0xFF7F8C9E;
-        DARK[TokenType.LIST_MARKER] = 0xFF7F8C9E;
-        DARK[TokenType.QUOTE] = 0xFF7F8C9E;
-        DARK[TokenType.TABLE] = 0xFF7F8C9E;
+        DARK[TokenType.MARKER] = 0xFFA3B0C2;
+        DARK[TokenType.LIST_MARKER] = 0xFFA3B0C2;
+        DARK[TokenType.QUOTE] = 0xFFA3B0C2;
+        DARK[TokenType.TABLE] = 0xFFA3B0C2;
     }
 }
