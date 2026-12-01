@@ -13,14 +13,14 @@ java -jar .\build\txteditor-windows.jar
 
 也可双击 `run.cmd`。最终 JAR 已包含共享核心、FlatLaf 类、资源、原生库和 Apache-2.0 许可；复制单个 JAR 到有 Java 的电脑即可启动，无需配置第三方 classpath。原生库正常由 FlatLaf 解压到临时目录；有执行限制的机器可能无法使用原生窗口装饰，见官方[原生库分发说明](https://www.formdev.com/flatlaf/native-libraries/)。
 
-[GitHub Releases](https://github.com/mikubob/TXTDesign/releases/latest) 提供 Windows 10/11 x64 的 NSIS 简体中文安装向导，自带 Temurin Java 21。安装范围是当前用户，可以选择目录，创建开始菜单和桌面快捷方式。覆盖安装前请保存文档并关闭 TXTDesign。构建使用 Temurin JDK 21 x64 和 NSIS 3.13，运行 `powershell -ExecutionPolicy Bypass -File .\package.ps1 -Version 1.10.0`，产物位于 `build/installer/TXTDesign-1.10.0-Setup-win-x64.exe`。NSIS 安装在默认位置时可直接运行脚本，自定义位置可传 `-Nsis` 指定编译器。安装器未使用商业代码签名证书，运行时包含 `java.desktop` 和 `java.logging`。
+[GitHub Releases](https://github.com/mikubob/TXTDesign/releases/latest) 提供 Windows 10/11 x64 的 NSIS 简体中文安装向导，自带 Temurin Java 21。安装范围是当前用户，可以选择目录，创建开始菜单和桌面快捷方式。覆盖安装前请保存文档并关闭 TXTDesign。构建使用 Temurin JDK 21 x64 和 NSIS 3.13，运行 `powershell -ExecutionPolicy Bypass -File .\package.ps1 -Version 1.11.0`，产物位于 `build/installer/TXTDesign-1.11.0-Setup-win-x64.exe`。NSIS 安装在默认位置时可直接运行脚本，自定义位置可传 `-Nsis` 指定编译器。安装器未使用商业代码签名证书，运行时包含 `java.desktop` 和 `java.logging`。
 
 从 v1.6.0 或更早的旧安装器迁移时，关闭应用后通过 Windows「已安装的应用」卸载旧版，再安装新版。草稿、主题和最近文件继续读取当前用户的会话目录。
 
 ## 界面与操作
 
 - 顶部是一行文件、编辑、查找和预览操作，系统标题栏显示文件名及未保存状态。工具栏「新建」直接建纯文本，「文件 → 新建」可选 Markdown、Java、C、C++、JSON 或 XML。浅色、深色和跟随系统在「视图」菜单选择，当前主题、窗口几何及缩放会随会话保存。
-- 「视图 → 界面风格」提供经典、纸本编辑室、蓝图工作台、复古按键编辑器、云母工作台、纸页与笔记、便签编辑板和复古机械台。风格独立于浅色、深色或跟随系统设置，选择后立即保存。纸本和笔记使用衬线预览，便签在工具栏提供大纲入口。
+- 工具栏右侧提供带色卡圆点的快捷「界面风格」选择器与一键明暗切换按钮；「视图 → 界面风格」同样保留经典、纸本编辑室、蓝图工作台、复古按键编辑器、云母工作台、纸页与笔记、便签编辑板和复古机械台八款风格，选择后立即保存并同步适配按钮造型、动效与 Markdown 预览配色。
 - 「打开」直达系统文件对话框，旁边的下拉箭头和「文件 → 最近文件」列出最近 8 个文档。同名条目附带父目录，缺失文件置灰。续开恢复光标和源码滚动位置，旧记录从文档开头打开。
 - Markdown 文档使用 Ctrl+E 或工具栏的「预览／分屏」。空间足够时左右分屏，分隔条可拖动，两侧按块联动。最小窗口使用单区「编辑／预览」切换，窗口加宽后恢复分屏。停下编辑约 0.2 秒后重排预览。在「视图 → Markdown 大纲」选标题后按 Enter 或双击定位。双击预览块或选右键菜单「定位到源码」可回到对应源码。
 - Ctrl+F 或工具栏打开查找，Ctrl+H 或查找栏「替换」展开替换行。宽度 ≥ 960 逻辑像素且未启用预览时查找停靠右侧（上限 320），其余情况下使用正文上方的紧凑查找条。Escape 或关闭按钮收起并将焦点还给正文，查找词和替换词保留。Enter 查找下一处或执行单次替换，结果区给出总数。

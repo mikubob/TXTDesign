@@ -2,23 +2,34 @@ package txteditor.android;
 
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.DashPathEffect;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.OvershootInterpolator;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.shape.ShapeAppearanceModel;
 import txteditor.core.TextKeys;
 
-/** 给已绑定的原生控件应用可逆的外观，切换时不重建编辑会话。 */
+/**
+ * 给已绑定的原生控件应用可逆的多风格外观与触感微动效，切换时不重建编辑会话。
+ * 同步 Windows 端的八款风格视觉特征：装订孔、和纸胶带、蓝图微网格、纸本双线、实体按压与 3D 机械浮雕。
+ */
 final class EditorAppearance {
     enum Style {
         CLASSIC(TextKeys.STYLE_CLASSIC, 0xfff1f5f9, 0xffffffff, 0xff101722, 0xff192231, 0xff2563eb, 0xff60a5fa, 10, 1),
         PAPER(TextKeys.STYLE_PAPER, 0xffefe4d2, 0xfffff9ec, 0xff252019, 0xff312820, 0xff805032, 0xffe6b38a, 18, 1),
         STUDIO(TextKeys.STYLE_STUDIO, 0xffddeaf8, 0xfff4f9ff, 0xff142337, 0xff1a2c43, 0xff215491, 0xffa7cfff, 2, 1),
-        TACTILE(TextKeys.STYLE_TACTILE, 0xffe6e2d5, 0xfffbf7e9, 0xff252722, 0xff30332c, 0xff495b32, 0xffcfdda4, 5, 2),
+        TACTILE(TextKeys.STYLE_TACTILE, 0xffe6e2d5, 0xfffbf7e9, 0xff252722, 0xff30332c, 0xff495b32, 0xffcfdda4, 6, 2),
         MICA(TextKeys.STYLE_MICA, 0xffe0e6ed, 0xffe9eef3, 0xff1c222c, 0xff242c38, 0xff465c76, 0xffb9cbe1, 8, 1),
         NOTEBOOK(TextKeys.STYLE_NOTEBOOK, 0xffeae1da, 0xfffff9f4, 0xff282126, 0xff342a30, 0xff824057, 0xfff0aeca, 4, 1),
         STICKY(TextKeys.STYLE_STICKY, 0xfff3e6bc, 0xfffff7d8, 0xff292318, 0xff372f1d, 0xff774d15, 0xfff0cb79, 12, 1),
@@ -58,10 +69,36 @@ final class EditorAppearance {
         original = new Drawable[surfaces.length];
         for (int i = 0; i < surfaces.length; i++) original[i] = surfaces[i].getBackground();
         originalButtons = new ButtonStyle[buttons.length];
-        for (int i = 0; i < buttons.length; i++) originalButtons[i] = new ButtonStyle(buttons[i]);
+        for (int i = 0; i < buttons.length; i++) {
+            originalButtons[i] = new ButtonStyle(buttons[i]);
+            installPressMotion(buttons[i]);
+        }
         density = surfaces[0].getResources().getDisplayMetrics().density;
         dark = (surfaces[0].getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** 触感微动效：按压时根据当前风格执行实体位移（TACTILE/RETRO）或柔和回弹缩放（现代风格）。 */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private void installPressMotion(MaterialButton button) {
+        final OvershootInterpolator spring = new OvershootInterpolator(1.6f);
+        button.setOnTouchListener((v, event) -> {
+            if (!v.isEnabled()) return false;
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (applied == Style.TACTILE) {
+                    v.animate().translationX(px(2)).translationY(px(2)).setDuration(70).start();
+                } else if (applied == Style.RETRO) {
+                    v.animate().translationX(px(1)).translationY(px(1)).setDuration(60).start();
+                } else {
+                    v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).start();
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                v.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
+                        .setDuration(140).setInterpolator(spring).start();
+            }
+            return false;
+        });
     }
 
     void apply(Style style) {
@@ -78,53 +115,191 @@ final class EditorAppearance {
         int border = mix(base, accent, 0.46f);
         int ink = dark ? 0xffe5ecf6 : 0xff172033;
         setSurface(surfaces[0], new ColorDrawable(base));
-        setSurface(surfaces[1], panel(base, border, style, false));
-        setSurface(surfaces[2], new ColorDrawable(border));
-        setSurface(surfaces[3], panel(surface, border, style, true));
+        setSurface(surfaces[1], new ChromeDrawable(style, false, base, surface, border, accent, dark, density));
+        setSurface(surfaces[2], new ColorDrawable(base));
+        setSurface(surfaces[3], new ChromeDrawable(style, true, base, surface, border, accent, dark, density));
         setSurface(surfaces[4], new ColorDrawable(surface));
-        setSurface(surfaces[5], panel(base, border, style, false));
-        setSurface(surfaces[6], panel(style == Style.STICKY ? surface : base, border, style, false));
-        setSurface(surfaces[7], panel(base, border, style, false));
+        setSurface(surfaces[5], new ChromeDrawable(style, false, base, surface, border, accent, dark, density));
+        setSurface(surfaces[6], new ChromeDrawable(style, false, style == Style.STICKY ? surface : base, surface, border, accent, dark, density));
+        setSurface(surfaces[7], new ChromeDrawable(style, false, base, surface, border, accent, dark, density));
         for (MaterialButton button : buttons) {
             boolean mode = button.getId() == R.id.mode_source || button.getId() == R.id.mode_preview;
+            boolean primary = button.getId() == R.id.save;
             boolean track = mode && (style == Style.PAPER || style == Style.TACTILE || style == Style.RETRO);
-            int normal = track ? Color.TRANSPARENT : surface;
+            int normal = primary ? accent : (track ? Color.TRANSPARENT : surface);
             int selected = mix(surface, accent, dark ? 0.32f : 0.22f);
             if (mode && style == Style.PAPER && !dark) selected = surface;
             if (mode && style == Style.TACTILE) selected = mix(surface, accent, 0.38f);
-            if (!mode) button.setCornerRadius(px(style.radius));
-            button.setStrokeWidth(track && style == Style.PAPER ? 0 : px(style.line));
-            button.setStrokeColor(ColorStateList.valueOf(border));
-            button.setBackgroundTintList(states(mix(base, surface, 0.5f),
-                    mix(surface, accent, 0.22f), selected, normal));
-            button.setTextColor(states(mix(ink, base, 0.48f), ink, ink, ink));
+            if (!mode) button.setCornerRadius(px(primary && style == Style.PAPER ? 24 : style.radius));
+            int strokeColor = style == Style.TACTILE ? (dark ? 0xff0e100c : 0xff272b22) : border;
+            button.setStrokeWidth(primary && style != Style.TACTILE ? 0 : (track && style == Style.PAPER ? 0 : px(style.line)));
+            button.setStrokeColor(ColorStateList.valueOf(strokeColor));
+            int pressedColor = primary ? mix(accent, dark ? Color.WHITE : Color.BLACK, 0.16f) : mix(surface, accent, 0.24f);
+            button.setBackgroundTintList(states(mix(base, surface, 0.5f), pressedColor, selected, normal));
+            button.setRippleColor(ColorStateList.valueOf(withAlpha(primary ? Color.WHITE : accent, primary ? 68 : 48)));
+            int fg = primary ? (dark ? 0xff0f172a : Color.WHITE) : ink;
+            button.setTextColor(states(mix(fg, base, 0.48f), fg, fg, fg));
             button.setIconTint(button.getTextColors());
-            float elevation = style == Style.RETRO && !mode ? px(3) : 0;
+            float elevation = (style == Style.RETRO || style == Style.TACTILE) && !mode ? px(3)
+                    : (primary ? px(3) : (style == Style.MICA ? px(1) : 0));
             button.setElevation(elevation);
         }
         if (style == Style.PAPER || style == Style.TACTILE || style == Style.RETRO) {
             int track = mix(base, border, style == Style.RETRO ? 0.45f : 0.22f);
-            setSurface(surfaces[8], shape(track, border, style == Style.RETRO ? 0 : 20,
+            int stroke = style == Style.TACTILE ? (dark ? 0xff0e100c : 0xff272b22) : border;
+            setSurface(surfaces[8], shape(track, stroke, style == Style.RETRO ? 0 : 20,
                     style == Style.PAPER ? 1 : 2, false));
         } else setSurface(surfaces[8], original[8]);
     }
 
-    private Drawable panel(int fill, int border, Style style, boolean page) {
-        if (style == Style.PAPER || style == Style.NOTEBOOK || style == Style.RETRO) {
-            int inset = px(style == Style.RETRO ? 3 : 1);
-            GradientDrawable inner = shape(fill, border, 0, 1, false);
-            boolean doubleBorder = style == Style.PAPER && !page;
-            Drawable outer = doubleBorder ? shape(fill, border, 0, 1, false) : new ColorDrawable(border);
-            LayerDrawable layers = new LayerDrawable(new Drawable[] {outer, inner});
-            if (doubleBorder) {
-                layers.setLayerInset(1, inset * 3, inset * 3, inset * 3, inset * 3);
-            } else {
-                int binding = style == Style.NOTEBOOK && page ? px(7) : inset;
-                layers.setLayerInset(1, binding, inset, inset, inset);
-            }
-            return layers;
+    /** 原生 Canvas 多风格容器装饰绘制（装订孔、和纸胶带、蓝图微网格、3D 斜面浮雕、双线眉线）。 */
+    private static final class ChromeDrawable extends Drawable {
+        private final Style style;
+        private final boolean page;
+        private final int base, fill, border, accent;
+        private final boolean dark;
+        private final float d;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ChromeDrawable(Style style, boolean page, int base, int fill, int border, int accent, boolean dark, float density) {
+            this.style = style;
+            this.page = page;
+            this.base = base;
+            this.fill = fill;
+            this.border = border;
+            this.accent = accent;
+            this.dark = dark;
+            this.d = density;
         }
-        return shape(fill, border, style == Style.STICKY ? 5 : 0, style.line, style == Style.STICKY);
+
+        @Override public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            paint.reset();
+            paint.setAntiAlias(true);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(page ? fill : base);
+            canvas.drawRect(b, paint);
+
+            switch (style) {
+                case NOTEBOOK:
+                    if (page) {
+                        float spine = 16 * d;
+                        paint.setColor(mix(base, fill, 0.35f));
+                        canvas.drawRect(b.left, b.top, b.left + spine, b.bottom, paint);
+                        paint.setColor(withAlpha(accent, dark ? 150 : 120));
+                        canvas.drawRect(b.left + spine - 2 * d, b.top, b.left + spine - d, b.bottom, paint);
+                        paint.setColor(withAlpha(accent, dark ? 70 : 50));
+                        canvas.drawRect(b.left + spine - 4.5f * d, b.top, b.left + spine - 3.5f * d, b.bottom, paint);
+                        float r = 2.8f * d;
+                        for (float y = b.top + 24 * d; y < b.bottom - 16 * d; y += 36 * d) {
+                            float cx = b.left + 6 * d;
+                            paint.setStyle(Paint.Style.FILL);
+                            paint.setColor(base);
+                            canvas.drawCircle(cx, y, r, paint);
+                            paint.setStyle(Paint.Style.STROKE);
+                            paint.setStrokeWidth(d);
+                            paint.setColor(border);
+                            canvas.drawCircle(cx, y, r, paint);
+                        }
+                    } else {
+                        paint.setColor(mix(border, accent, 0.25f));
+                        canvas.drawRect(b.left, b.bottom - d, b.right, b.bottom, paint);
+                    }
+                    break;
+
+                case STICKY:
+                    if (page) {
+                        // 顶部斜切半透明和纸胶带
+                        float tw = 72 * d, th = 12 * d, slant = 3 * d;
+                        float tx = b.centerX() - tw / 2f, ty = b.top + d;
+                        Path tape = new Path();
+                        tape.moveTo(tx + slant, ty);
+                        tape.lineTo(tx + tw, ty);
+                        tape.lineTo(tx + tw - slant, ty + th);
+                        tape.lineTo(tx, ty + th);
+                        tape.close();
+                        paint.setColor(dark ? 0x58F0CB79 : 0x90F5C85C);
+                        canvas.drawPath(tape, paint);
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(d);
+                        paint.setColor(withAlpha(accent, 95));
+                        canvas.drawPath(tape, paint);
+                    } else {
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(1.2f * d);
+                        paint.setPathEffect(new DashPathEffect(new float[] {5 * d, 4 * d}, 0));
+                        paint.setColor(withAlpha(accent, 145));
+                        canvas.drawLine(b.left, b.bottom - d, b.right, b.bottom - d, paint);
+                    }
+                    break;
+
+                case STUDIO:
+                    if (!page) {
+                        paint.setColor(withAlpha(accent, dark ? 22 : 16));
+                        paint.setStrokeWidth(d);
+                        float step = 14 * d;
+                        for (float x = b.left; x < b.right; x += step) canvas.drawLine(x, b.top, x, b.bottom, paint);
+                        for (float y = b.top; y < b.bottom; y += step) canvas.drawLine(b.left, y, b.right, y, paint);
+                    }
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(d);
+                    paint.setColor(border);
+                    canvas.drawRect(b.left + 0.5f, b.top + 0.5f, b.right - 0.5f, b.bottom - 0.5f, paint);
+                    break;
+
+                case PAPER:
+                    if (!page) {
+                        paint.setColor(mix(border, accent, 0.35f));
+                        canvas.drawRect(b.left, b.bottom - 4 * d, b.right, b.bottom - 3 * d, paint);
+                        paint.setColor(withAlpha(border, 180));
+                        canvas.drawRect(b.left, b.bottom - d, b.right, b.bottom, paint);
+                    } else {
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(d);
+                        paint.setColor(mix(border, accent, 0.25f));
+                        canvas.drawRect(b.left + 0.5f, b.top + 0.5f, b.right - 0.5f, b.bottom - 0.5f, paint);
+                    }
+                    break;
+
+                case TACTILE:
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(2 * d);
+                    paint.setColor(dark ? 0xff0e100c : 0xff272b22);
+                    canvas.drawRect(b.left + d, b.top + d, b.right - d, b.bottom - d, paint);
+                    break;
+
+                case RETRO: {
+                    int hi = dark ? 0xff52555d : Color.WHITE;
+                    int lo = dark ? 0xff111215 : 0xff6d6a63;
+                    int tl = page ? lo : hi;
+                    int br = page ? hi : lo;
+                    float s = 2 * d;
+                    paint.setColor(tl);
+                    canvas.drawRect(b.left, b.top, b.right, b.top + s, paint);
+                    canvas.drawRect(b.left, b.top, b.left + s, b.bottom, paint);
+                    paint.setColor(br);
+                    canvas.drawRect(b.left, b.bottom - s, b.right, b.bottom, paint);
+                    canvas.drawRect(b.right - s, b.top, b.right, b.bottom, paint);
+                    break;
+                }
+
+                default: // MICA
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(d);
+                    paint.setColor(border);
+                    canvas.drawRect(b.left + 0.5f, b.top + 0.5f, b.right - 0.5f, b.bottom - 0.5f, paint);
+                    if (!dark && page) {
+                        paint.setColor(0x99FFFFFF);
+                        canvas.drawLine(b.left + d, b.top + d, b.right - d, b.top + d, paint);
+                    }
+                    break;
+            }
+        }
+
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(ColorFilter colorFilter) { }
+        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 
     private GradientDrawable shape(int fill, int border, int radius, int width, boolean dashed) {
@@ -157,6 +332,10 @@ final class EditorAppearance {
         return Color.rgb(Math.round(Color.red(from) + (Color.red(to) - Color.red(from)) * amount),
                 Math.round(Color.green(from) + (Color.green(to) - Color.green(from)) * amount),
                 Math.round(Color.blue(from) + (Color.blue(to) - Color.blue(from)) * amount));
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return Color.argb(Math.max(0, Math.min(255, alpha)), Color.red(color), Color.green(color), Color.blue(color));
     }
 
     private static final class ButtonStyle {

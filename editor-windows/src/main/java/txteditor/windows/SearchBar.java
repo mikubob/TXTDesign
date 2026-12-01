@@ -27,8 +27,12 @@ final class SearchBar extends JPanel {
         replacement.putClientProperty("JTextField.placeholderText", "输入替换内容（可留空）");
         findRow.add(query, BorderLayout.CENTER);
         findButtons = surface(new JPanel(new FlowLayout(FlowLayout.RIGHT, UIScale.scale(4), 0)));
-        findButtons.add(previous);
-        findButtons.add(next); findButtons.add(replace); findButtons.add(close);
+        JPanel navGroup = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        navGroup.setOpaque(false);
+        navGroup.add(previous);
+        navGroup.add(next);
+        findButtons.add(navGroup);
+        findButtons.add(replace); findButtons.add(close);
         findRow.add(findButtons, BorderLayout.EAST);
         surface(replaceRow); JLabel replaceLabel = new JLabel("替换"); replaceLabel.setLabelFor(replacement);
         replaceRow.add(replaceLabel, BorderLayout.WEST); replaceRow.add(replacement, BorderLayout.CENTER);

@@ -38,7 +38,7 @@
 
 ## P1 性能与流畅度批次回归（2026-11-30）
 
-对应 [docs/项目优化审查清单.md](../docs/项目优化审查清单.md) §二（2.3）。
+对应 v1.9.0 前的 P1 性能与流畅度优化批次（安卓部分）。
 
 - `.\editor-android\build.ps1 -Test` 通过：`assembleRelease` + `adapterCheck` + `lintDebug` 全部 `BUILD SUCCESSFUL`，Lint **0 errors, 10 warnings**，APK 1,679,202 字节并由 `apksigner` v2 校验通过。脚本末尾删除 `.idsig` 的一步在沙箱下被拒（`[safe-delete] path-not-found`），不影响构建与断言。
 - AdapterTest **7,666** 项（本批次新增 30 项）：`TextEdits.committedText` 在干净文本上返回同一引用（`!=` 即失败）、`\r\n` 与孤立代理项仍被重写、`TextEdits.shiftRange` 六种编辑位形（窗口前插入 / 紧贴末尾插入不扩张 / 窗内插入 / 跨越起点删除 / 整窗删空 / 头部插入整体右移）、`RecentFiles` 内存快照版与文件版行为一致（去重置顶、位置记忆、无变化不写盘）。
@@ -47,7 +47,7 @@
 
 ## P0 优化批次回归（2026-11-30）
 
-对应 [docs/项目优化审查清单.md](../docs/项目优化审查清单.md) §一（1.3–1.6 的安卓部分）。
+对应 v1.9.0 前的 P0 正确性与数据安全优化批次（安卓部分）。
 
 - `powershell -ExecutionPolicy Bypass -File .\editor-android\build.ps1 -Test` 通过：`BUILD SUCCESSFUL`，含 `assembleDebug`/`assembleRelease`、`adapterCheck`、`lintDebug` 与 APK 签名校验（v2 通过，debug 证书）。
 - 本轮改动：`EditorViewModel` 把 `MdParser.parse` 移到独立 `parse` 单线程执行器并用 `volatile latestPreview` 跳过过期请求；`HighlightController.flushPending()` 在组合被取消、文本无增量时补派发一次；`CoreEditText.sync()` 在该路径调用它；`CoreEditText.toggleFold()` 去掉全局 `setLineSpacing(0, ...)`、补 `highlight` 判空与两行块早退；`MarkdownAdapter.code()` 在 Holder 复用后重设 `monospace` / `13sp`。

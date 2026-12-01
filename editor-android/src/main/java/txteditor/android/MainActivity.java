@@ -158,7 +158,11 @@ public final class MainActivity extends AppCompatActivity {
         }
         findViewById(R.id.search_toggle).setOnClickListener(v -> showSearch(!state.search));
         findViewById(R.id.close_search).setOnClickListener(v -> showSearch(false));
-        replaceToggle.setOnClickListener(v -> { replacing = !replacing; refresh(); });
+        replaceToggle.setOnClickListener(v -> {
+            if (workspace.isLaidOut()) android.transition.TransitionManager.beginDelayedTransition((android.view.ViewGroup) workspace);
+            replacing = !replacing;
+            refresh();
+        });
         findNext.setOnClickListener(v -> find(false));
         findPrevious.setContentDescription(TextKeys.PREVIOUS_MATCH);
         findPrevious.setTooltipText(TextKeys.PREVIOUS_MATCH);
@@ -478,8 +482,13 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void applyStyle(EditorAppearance.Style style) {
+        boolean animate = editorStyle != null && editorStyle != style && workspace.isLaidOut();
         editorStyle = style;
         appearance.apply(style);
+        if (animate) {
+            workspace.setAlpha(0.84f);
+            workspace.animate().alpha(1f).setDuration(150).start();
+        }
         boolean light = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 != android.content.res.Configuration.UI_MODE_NIGHT_YES;
         androidx.core.view.WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), root);

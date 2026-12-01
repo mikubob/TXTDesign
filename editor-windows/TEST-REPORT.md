@@ -37,7 +37,7 @@
 
 ## P1 性能与流畅度批次回归（2026-11-30）
 
-对应 [docs/项目优化审查清单.md](../docs/项目优化审查清单.md) §二（2.1–2.2）。
+对应 v1.9.0 前的 P1 性能与流畅度优化批次。
 
 - `powershell -ExecutionPolicy Bypass -File .\editor-core\build.ps1` 通过。CoreTest **48,562** 项、TextTest **4,414** 项。新增断言：`TextCodec.normalize` 在干净文本上返回同一引用（零分配）、`GapBuffer.subSequence` 跨间隙分段拷贝、代理项计数与保存点缓存使 `isModified`/`getCodePointCount` 为 O(1)、`replaceAll` 只重建首末匹配之间区间、`TokenSink` 扩容后 `start/end` 与 `type` 仍对齐、`SyntaxHighlighter.paintVisible` 超长行只扫到可视末尾。
 - `java -cp build\classes;build\test-classes txteditor.core.Benchmark` 实测（30 次取中位数）：`1048582,java_1mb_full_lex,30,16.297,23.901`、`1048590,markdown_1mb_parse,30,4.935,9.675`，即 **1 MB Java 全量词法 16.3 ms**（预算 < 60 ms）、**1 MB Markdown 块解析 4.9 ms**（预算 < 120 ms）；同批次早前一次运行为 15.5 ms / 6.5 ms，两次都在预算内。
@@ -47,7 +47,7 @@
 
 ## P0 优化批次回归（2026-11-30）
 
-对应 [docs/项目优化审查清单.md](../docs/项目优化审查清单.md) §一（1.1–1.6）。
+对应 v1.9.0 前的 P0 正确性与数据安全优化批次。
 
 - `powershell -ExecutionPolicy Bypass -File .\editor-core\build.ps1` 通过。CoreTest 48,520 项、TextTest 3,802 项，新增代理项 token 边界、`S_CHAR` 移除后的撇号、C++ `"""`、XML 跨行属性、4+ 字符分割线、单行反引号串、`- [x](url)`、`a | b\n---`、`> > nested` 与制表符用例。
 - `powershell -ExecutionPolicy Bypass -File .\editor-windows\build.ps1 -GuiTest` 通过。DesktopTest 284 项，GuiTest 默认 125% 通过 824 项。

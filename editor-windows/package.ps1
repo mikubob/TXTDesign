@@ -1,4 +1,4 @@
-﻿param([string]$Version = '1.10.0', [string]$Nsis)
+﻿param([string]$Version = '1.11.0', [string]$Nsis)
 $ErrorActionPreference = 'Stop'
 # jpackage / NSIS 与内层 build.ps1 都会往 stderr 写进度与警告，Windows PowerShell 5.1 在 Stop 下
 # 会把它们升级成 NativeCommandError；外部程序统一只看退出码。
@@ -34,6 +34,7 @@ try {
     # 应用只读写 UTF-8，不需要 jdk.charsets 与 jdk.localedata，安装包因此小约 11 MB
     Invoke-Native 'jpackage' @('--type', 'app-image', '--name', 'TXTDesign', '--app-version', $Version,
         '--vendor', 'mikubob', '--description', 'Offline UTF-8 text editor',
+        '--icon', 'txteditor.ico',
         '--input', 'build/package/input', '--main-jar', 'txteditor-windows.jar',
         '--add-modules', 'java.desktop,java.logging',
         '--dest', 'build/package/image')

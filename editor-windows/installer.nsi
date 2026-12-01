@@ -21,6 +21,8 @@ VIAddVersionKey /LANG=2052 "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=2052 "FileVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=2052 "FileDescription" "TXTDesign 简文本安装程序"
 
+!define MUI_ICON "txteditor.ico"
+!define MUI_UNICON "txteditor.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\TXTDesign.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "启动 TXTDesign"

@@ -49,7 +49,7 @@ public final class EditorWindow extends JFrame {
     /** 只读提示常驻在状态栏，包内可见供测试断言。 */
     final JLabel savedState = new JLabel();
     private final JLabel position = new JLabel();
-    private final JButton zoomLabel = new JButton("100%");
+    private final StyleChrome.StyledButton zoomLabel = new StyleChrome.StyledButton("100%", StyleChrome.Role.PILL);
     private final Map<LanguageId, JRadioButtonMenuItem> languageItems = new EnumMap<LanguageId, JRadioButtonMenuItem>(LanguageId.class);
     private final RecentFiles recentFiles = new RecentFiles(path -> leave(() -> openPath(path)));
     private final Properties prefs;
@@ -73,11 +73,14 @@ public final class EditorWindow extends JFrame {
     private Action saveAction, foldAction, outlineAction;
     private final List<Action> editCommands = new ArrayList<Action>();
     private final List<Action> markdownCommands = new ArrayList<Action>();
-    private JToggleButton previewToggle;
+    private StyleChrome.StyledToggleButton previewToggle;
     private JRadioButtonMenuItem themeSystem, themeLight, themeDark;
     private JButton searchToggle;
-    private JPanel shell, toolbar, document, footer;
+    private JPanel shell, document, footer;
+    private StyleChrome.ToolbarPanel toolbar;
     private JButton outlineButton, toolbarSave;
+    private StyleChrome.StyledButton stylePickerButton, themeToggleButton;
+    private final List<StyleChrome.StyledButton> styledButtons = new ArrayList<StyleChrome.StyledButton>();
     private final java.util.EnumMap<EditorTheme.Style, JRadioButtonMenuItem> styleItems =
             new java.util.EnumMap<EditorTheme.Style, JRadioButtonMenuItem>(EditorTheme.Style.class);
     private EditorTheme.Style editorStyle;
@@ -104,6 +107,7 @@ public final class EditorWindow extends JFrame {
 
     public EditorWindow() {
         super("文本编辑器");
+        setIconImages(AppIcon.windowIcons());
         prefs = preferences();
         editorStyle = EditorTheme.Style.read(prefs.getProperty("editorStyle"));
         themeMode = prefs.getProperty("theme", "system");
@@ -208,57 +212,92 @@ public final class EditorWindow extends JFrame {
         view.add(languageMenu);
         menus.add(files); menus.add(edit); menus.add(searchMenu); menus.add(view); setJMenuBar(menus);
 
-        shell = new JPanel(new BorderLayout(0, UIScale.scale(4)));
-        shell.setBorder(scaledBorder(4, 8, 4, 8));
-        toolbar = new JPanel(); toolbar.setLayout(new BoxLayout(toolbar, BoxLayout.X_AXIS));
-        JButton newButton = button(newAction, NEW, false);
+        shell = new JPanel(new BorderLayout(0, UIScale.scale(5)));
+        shell.setBorder(scaledBorder(4, 10, 5, 10));
+        toolbar = new StyleChrome.ToolbarPanel();
+        StyleChrome.StyledButton newButton = styledButton(newAction, NEW, false, StyleChrome.Role.GHOST);
         // 工具栏放不下类型后缀，按钮与无障碍名称统一叫「新建」。
         newButton.setText("新建"); newButton.getAccessibleContext().setAccessibleName("新建");
-        toolbar.add(newButton); toolbar.add(Box.createHorizontalStrut(UIScale.scale(6)));
-        JButton open = button(openAction, OPEN, false);
+        toolbar.add(newButton); toolbar.add(Box.createHorizontalStrut(UIScale.scale(4)));
+        StyleChrome.StyledButton open = styledButton(openAction, OPEN, false, StyleChrome.Role.GHOST)
+                .position(StyleChrome.Position.LEFT);
         open.setText("打开");
         toolbar.add(open);
-        JButton recent = new JButton("▾");
+        StyleChrome.StyledButton recent = new StyleChrome.StyledButton("", StyleChrome.Role.ICON)
+                .position(StyleChrome.Position.RIGHT);
+        recent.setIcon(new EditorIcon(CHEVRON_DOWN, 13));
         recent.setToolTipText(TextKeys.RECENT_FILES);
         recent.getAccessibleContext().setAccessibleName(TextKeys.RECENT_FILES);
+        styledButtons.add(recent);
         searchControls.add(recent);
         recent.addActionListener(e -> {
             SwingUtilities.updateComponentTreeUI(recentFiles.popup);
             recentFiles.popup.show(recent, -open.getWidth(), recent.getHeight());
         });
-        toolbar.add(recent); toolbar.add(Box.createHorizontalStrut(UIScale.scale(6)));
-        JButton save = button(saveAction, SAVE, false); save.putClientProperty("FlatLaf.styleClass", "primary");
+        toolbar.add(recent); toolbar.add(Box.createHorizontalStrut(UIScale.scale(8)));
+        StyleChrome.StyledButton save = styledButton(saveAction, SAVE, false, StyleChrome.Role.PRIMARY);
         toolbarSave = save;
-        toolbar.add(save); toolbar.add(Box.createHorizontalStrut(UIScale.scale(12)));
+        toolbar.add(save); toolbar.add(Box.createHorizontalStrut(UIScale.scale(10)));
         JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
-        separator.setMaximumSize(UIScale.scale(new Dimension(1, 24))); toolbar.add(separator);
-        toolbar.add(Box.createHorizontalStrut(UIScale.scale(12)));
-        toolbar.add(button(undoAction, UNDO, true)); toolbar.add(Box.createHorizontalStrut(UIScale.scale(4)));
-        toolbar.add(button(redoAction, REDO, true)); toolbar.add(Box.createHorizontalGlue());
-        previewToggle = new JToggleButton(previewAction);
-        previewToggle.setText("预览");
-        previewToggle.setToolTipText("预览 Markdown（Ctrl+E）");
-        previewToggle.getAccessibleContext().setAccessibleName("预览 Markdown");
-        previewToggle.getAccessibleContext().setAccessibleDescription("在源码与 Markdown 预览之间切换");
-        JButton searchButton = button(showFind, SEARCH, false); searchButton.setText("查找");
+        separator.setMaximumSize(UIScale.scale(new Dimension(1, 20))); toolbar.add(separator);
+        toolbar.add(Box.createHorizontalStrut(UIScale.scale(10)));
+        toolbar.add(styledButton(undoAction, UNDO, true, StyleChrome.Role.ICON).position(StyleChrome.Position.LEFT));
+        toolbar.add(styledButton(redoAction, REDO, true, StyleChrome.Role.ICON).position(StyleChrome.Position.RIGHT));
+        toolbar.add(Box.createHorizontalGlue());
+
+        StyleChrome.StyledButton searchButton = styledButton(showFind, SEARCH, false, StyleChrome.Role.GHOST);
+        searchButton.setText("查找");
         searchButton.getAccessibleContext().setAccessibleName(searchButton.getText());
         searchButton.setToolTipText("查找（Ctrl+F）");
         searchToggle = searchButton;
         toolbar.add(searchButton);
-        toolbar.add(Box.createHorizontalStrut(UIScale.scale(6)));
-        outlineButton = button(outlineAction, null, false);
-        toolbar.add(outlineButton);
+        toolbar.add(Box.createHorizontalStrut(UIScale.scale(4)));
+        StyleChrome.StyledButton outlineBtn = styledButton(outlineAction, OUTLINE, false, StyleChrome.Role.GHOST);
+        outlineButton = outlineBtn;
+        toolbar.add(outlineBtn);
+        toolbar.add(Box.createHorizontalStrut(UIScale.scale(4)));
+        previewToggle = new StyleChrome.StyledToggleButton(previewAction);
+        previewToggle.setText("预览");
+        previewToggle.setToolTipText("预览 Markdown（Ctrl+E）");
+        previewToggle.getAccessibleContext().setAccessibleName("预览 Markdown");
+        previewToggle.getAccessibleContext().setAccessibleDescription("在源码与 Markdown 预览之间切换");
         toolbar.add(previewToggle);
+        toolbar.add(Box.createHorizontalStrut(UIScale.scale(8)));
+        JSeparator rightSep = new JSeparator(SwingConstants.VERTICAL);
+        rightSep.setMaximumSize(UIScale.scale(new Dimension(1, 20))); toolbar.add(rightSep);
+        toolbar.add(Box.createHorizontalStrut(UIScale.scale(8)));
+
+        // 快捷界面风格选择器（带色卡圆点，点一下直达全部八款风格）
+        stylePickerButton = new StyleChrome.StyledButton(editorStyle.title, StyleChrome.Role.PILL);
+        stylePickerButton.setToolTipText(TextKeys.UI_STYLE);
+        stylePickerButton.getAccessibleContext().setAccessibleName(TextKeys.UI_STYLE);
+        stylePickerButton.addActionListener(e -> showStylePicker());
+        styledButtons.add(stylePickerButton);
+        searchControls.add(stylePickerButton);
+        toolbar.add(stylePickerButton);
+        toolbar.add(Box.createHorizontalStrut(UIScale.scale(4)));
+
+        // 一键明暗切换按钮
+        themeToggleButton = new StyleChrome.StyledButton("", StyleChrome.Role.ICON);
+        themeToggleButton.setToolTipText("切换浅色 / 深色主题");
+        themeToggleButton.getAccessibleContext().setAccessibleName("切换深浅主题");
+        themeToggleButton.addActionListener(e -> { if (!busy) setTheme(FlatLaf.isLafDark() ? "light" : "dark"); });
+        styledButtons.add(themeToggleButton);
+        searchControls.add(themeToggleButton);
+        toolbar.add(themeToggleButton);
         shell.add(toolbar, BorderLayout.NORTH);
 
         document = surface(new JPanel(new BorderLayout()));
-        JButton previous = button(previousAction, null, true); previous.setText("↑");
-        JButton next = button(nextAction, null, true); next.setText("↓");
-        JButton toggleReplace = button(action("展开或收起替换", null,
-                this::toggleReplace), null, false);
+        StyleChrome.StyledButton previous = styledButton(previousAction, null, true, StyleChrome.Role.COMPACT)
+                .position(StyleChrome.Position.LEFT); previous.setText("↑");
+        StyleChrome.StyledButton next = styledButton(nextAction, null, true, StyleChrome.Role.COMPACT)
+                .position(StyleChrome.Position.RIGHT); next.setText("↓");
+        StyleChrome.StyledButton toggleReplace = styledButton(action("展开或收起替换", null,
+                this::toggleReplace), null, false, StyleChrome.Role.COMPACT);
         toggleReplace.setText("替换");
-        searchPanel = new SearchBar(previous, next, button(closeSearch, CLOSE, true),
-                toggleReplace, button(replaceAction, null, false), button(replaceAllAction, null, false));
+        searchPanel = new SearchBar(previous, next, styledButton(closeSearch, CLOSE, true, StyleChrome.Role.ICON),
+                toggleReplace, styledButton(replaceAction, null, false, StyleChrome.Role.COMPACT),
+                styledButton(replaceAllAction, null, false, StyleChrome.Role.COMPACT));
         query = searchPanel.query;
         replacement = searchPanel.replacement;
         documentTop.add(searchPanel, BorderLayout.CENTER);
@@ -315,12 +354,20 @@ public final class EditorWindow extends JFrame {
         status.setToolTipText("文件 → 文件信息");
         footer.add(muted(position), BorderLayout.WEST);
         footer.add(muted(status), BorderLayout.CENTER);
-        JPanel zoomControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, UIScale.scale(2), 0));
+        JPanel zoomControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        zoomControls.setOpaque(false);
+        savedState.setBorder(scaledBorder(0, 0, 0, 8));
         zoomControls.add(muted(savedState));
-        JButton minus = button(zoomOutAction, null, true); minus.setText("−"); zoomControls.add(minus);
+        StyleChrome.StyledButton minus = styledButton(zoomOutAction, null, true, StyleChrome.Role.PILL)
+                .position(StyleChrome.Position.LEFT);
+        minus.setText("−"); zoomControls.add(minus);
         zoomLabel.setAction(resetZoom); zoomLabel.setText("100%"); zoomLabel.setToolTipText("重置缩放（Ctrl+0）");
-        zoomLabel.getAccessibleContext().setAccessibleName("重置编辑区缩放"); zoomControls.add(zoomLabel);
-        JButton plus = button(zoomInAction, null, true); plus.setText("+"); zoomControls.add(plus);
+        zoomLabel.getAccessibleContext().setAccessibleName("重置编辑区缩放");
+        zoomLabel.position(StyleChrome.Position.MIDDLE);
+        styledButtons.add(zoomLabel); zoomControls.add(zoomLabel);
+        StyleChrome.StyledButton plus = styledButton(zoomInAction, null, true, StyleChrome.Role.PILL)
+                .position(StyleChrome.Position.RIGHT);
+        plus.setText("+"); zoomControls.add(plus);
         footer.add(zoomControls, BorderLayout.EAST); shell.add(footer, BorderLayout.SOUTH);
         setContentPane(shell);
         query.addActionListener(e -> find()); replacement.addActionListener(e -> replaceCurrent());
@@ -426,8 +473,20 @@ public final class EditorWindow extends JFrame {
         group.add(item); menu.add(item); return item;
     }
 
+    private StyleChrome.StyledButton styledButton(Action action, EditorIcon.Kind icon, boolean iconOnly, StyleChrome.Role role) {
+        StyleChrome.StyledButton button = new StyleChrome.StyledButton(action, role);
+        configureButton(button, action, icon, iconOnly);
+        styledButtons.add(button);
+        return button;
+    }
+
     private JButton button(Action action, EditorIcon.Kind icon, boolean iconOnly) {
         JButton button = new JButton(action);
+        configureButton(button, action, icon, iconOnly);
+        return button;
+    }
+
+    private static void configureButton(JButton button, Action action, EditorIcon.Kind icon, boolean iconOnly) {
         if (icon != null) button.setIcon(new EditorIcon(icon));
         if (iconOnly) button.setText("");
         String name = action.getValue(Action.NAME).toString();
@@ -443,7 +502,25 @@ public final class EditorWindow extends JFrame {
                 button.getAccessibleContext().setAccessibleDescription(event.getNewValue().toString());
             }
         });
-        return button;
+    }
+
+    private void showStylePicker() {
+        if (busy) return;
+        boolean dark = FlatLaf.isLafDark();
+        JPopupMenu menu = new JPopupMenu();
+        ButtonGroup group = new ButtonGroup();
+        for (EditorTheme.Style style : EditorTheme.Style.values()) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(style.title, StyleChrome.swatchIcon(style, dark), style == editorStyle);
+            item.addActionListener(e -> {
+                if (!busy && style != editorStyle) {
+                    editorStyle = style;
+                    setTheme(themeMode, FlatLaf.isLafDark(), true);
+                }
+            });
+            group.add(item);
+            menu.add(item);
+        }
+        menu.show(stylePickerButton, 0, stylePickerButton.getHeight() + UIScale.scale(2));
     }
 
     private static javax.swing.border.Border scaledBorder(int top, int left, int bottom, int right) {
@@ -516,6 +593,10 @@ public final class EditorWindow extends JFrame {
         }
         previewToggle.setText(previewMode && singlePreview ? "编辑" : canSplit() ? "分屏" : "预览");
         previewToggle.setSelected(previewMode);
+        if (stylePickerButton != null) {
+            boolean showLabel = getWidth() >= UIScale.scale(880);
+            stylePickerButton.setText(showLabel ? editorStyle.title : "");
+        }
         boolean wide = !previewMode && getWidth() >= UIScale.scale(960);
         if (wide != docked || searchPanel.getParent() == null) {
             Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
@@ -580,74 +661,35 @@ public final class EditorWindow extends JFrame {
 
     private void applyStyle() {
         EditorTheme.Style style = editorStyle;
+        boolean dark = FlatLaf.isLafDark();
         Color line = UIManager.getColor("Component.borderColor");
         Color surface = UIManager.getColor("TextPane.background");
         Color accent = UIManager.getColor("Component.accentColor");
-        javax.swing.border.Border thin = BorderFactory.createLineBorder(line, UIScale.scale(1));
-        toolbar.setBorder(null);
-        footer.setBorder(null);
-        document.setBorder(thin);
-        searchPanel.setBorder(null);
-        if (style == EditorTheme.Style.PAPER) {
-            toolbar.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, 0, UIScale.scale(1), 0, line),
-                    BorderFactory.createCompoundBorder(scaledBorder(0, 0, 2, 0),
-                            BorderFactory.createMatteBorder(0, 0, UIScale.scale(1), 0, line))));
-        } else if (style == EditorTheme.Style.NOTEBOOK) {
-            document.setBorder(BorderFactory.createCompoundBorder(thin,
-                    BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, UIScale.scale(5), 0, 0, line),
-                            BorderFactory.createMatteBorder(0, UIScale.scale(1), 0, 0, accent))));
-            footer.setBorder(BorderFactory.createCompoundBorder(thin, scaledBorder(1, 0, 1, 0)));
-        } else if (style == EditorTheme.Style.STICKY) {
-            document.setBorder(BorderFactory.createMatteBorder(UIScale.scale(5), 1, 1, 1, line));
-            toolbar.setBorder(BorderFactory.createDashedBorder(accent, 3f, 2f));
-            footer.setBorder(BorderFactory.createDashedBorder(accent, 3f, 2f));
-            searchPanel.setBorder(BorderFactory.createDashedBorder(accent, 3f, 2f));
-        } else if (style == EditorTheme.Style.RETRO) {
-            document.setBorder(BorderFactory.createCompoundBorder(thin,
-                    BorderFactory.createBevelBorder(javax.swing.border.BevelBorder.LOWERED, surface, line)));
-            toolbar.setBorder(BorderFactory.createBevelBorder(javax.swing.border.BevelBorder.RAISED, surface, line));
-        } else if (style == EditorTheme.Style.TACTILE || style == EditorTheme.Style.STUDIO) {
-            document.setBorder(BorderFactory.createLineBorder(line, UIScale.scale(style.line)));
-            toolbar.setBorder(thin);
-        } else if (style == EditorTheme.Style.MICA) {
-            footer.setBorder(BorderFactory.createMatteBorder(UIScale.scale(1), 0, 0, 0, line));
-        }
+        toolbar.setEditorStyle(style);
+        document.setBorder(new StyleChrome.DocumentChromeBorder(style));
+        footer.setBorder(style == EditorTheme.Style.STICKY
+                ? BorderFactory.createDashedBorder(StyleChrome.withAlpha(accent, 140), 3f, 2f)
+                : style == EditorTheme.Style.MICA || style == EditorTheme.Style.NOTEBOOK
+                ? BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(UIScale.scale(1), 0, 0, 0, line),
+                        scaledBorder(3, 2, 1, 2))
+                : scaledBorder(2, 2, 1, 2));
+        searchPanel.setBorder(style == EditorTheme.Style.STICKY
+                ? BorderFactory.createDashedBorder(StyleChrome.withAlpha(accent, 140), 3f, 2f) : null);
+        for (StyleChrome.StyledButton b : styledButtons) b.setEditorStyle(style);
+        previewToggle.setEditorStyle(style);
+        stylePickerButton.setIcon(StyleChrome.swatchIcon(style, dark));
+        stylePickerButton.setText(getWidth() >= UIScale.scale(880) ? style.title : "");
+        stylePickerButton.setToolTipText(TextKeys.UI_STYLE + "：" + style.title);
+        themeToggleButton.setIcon(new EditorIcon(dark ? SUN : MOON, 17));
+        themeToggleButton.setToolTipText(dark ? "切换到浅色主题" : "切换到深色主题");
         split.setDividerSize(split.getRightComponent() == null ? 0 : dividerSize());
         split.setBackground(style == EditorTheme.Style.MICA ? line : UIManager.getColor("Panel.background"));
         outlineButton.setVisible(style == EditorTheme.Style.STICKY && language == LanguageId.MARKDOWN);
         query.putClientProperty("JTextField.placeholderText", style == EditorTheme.Style.STUDIO ? "查找词（Ctrl+F）" : TextKeys.FIND_PATTERN);
-        toolbarSave.putClientProperty("JButton.buttonType",
-                style == EditorTheme.Style.CLASSIC || style == EditorTheme.Style.PAPER ? "roundRect" : null);
-        previewToggle.setIcon(style == EditorTheme.Style.PAPER || style == EditorTheme.Style.TACTILE
-                ? new ModeIndicator(style == EditorTheme.Style.TACTILE) : null);
-        previewToggle.putClientProperty("JButton.buttonType",
-                style == EditorTheme.Style.PAPER || style == EditorTheme.Style.TACTILE ? "roundRect" : null);
-        previewToggle.putClientProperty("FlatLaf.style",
-                style == EditorTheme.Style.RETRO ? "background: $Panel.background; borderWidth: 2" : null);
         preview.setSerif(style.serif());
+        preview.setStylePalette(accent, surface);
         shell.revalidate();
         shell.repaint();
-    }
-
-    private static final class ModeIndicator implements Icon {
-        private final boolean rocker;
-
-        ModeIndicator(boolean rocker) { this.rocker = rocker; }
-
-        @Override public int getIconWidth() { return UIScale.scale(19); }
-        @Override public int getIconHeight() { return UIScale.scale(11); }
-
-        @Override public void paintIcon(Component component, Graphics graphics, int x, int y) {
-            AbstractButton button = (AbstractButton) component;
-            int width = getIconWidth(), height = getIconHeight(), inset = UIScale.scale(2);
-            int arc = rocker ? UIScale.scale(3) : height;
-            graphics.setColor(button.isEnabled() ? button.getForeground() : UIManager.getColor("Label.disabledForeground"));
-            graphics.drawRoundRect(x, y, width - 1, height - 1, arc, arc);
-            int thumb = height - inset * 2;
-            int left = button.isSelected() ? width - thumb - inset : inset;
-            graphics.fillRoundRect(x + left, y + inset, thumb, thumb, arc, arc);
-        }
     }
 
     private void followSystemTheme() {

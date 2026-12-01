@@ -47,7 +47,7 @@ final class MarkdownPreview {
     /** 越来越大：只有最新一次请求的结果才允许挂上去。 */
     private int generation;
     /** 主题相关的颜色与属性集只建一次，逐块新建纯属浪费。 */
-    private Color text, codeBackground, tableHead, mutedColor;
+    private Color text, codeBackground, tableHead, mutedColor, headingColor, accentColor, surfaceColor;
     private final Color[] tokenColors = new Color[TokenType.COUNT];
     private SimpleAttributeSet bold, italic, strike, code, link, paragraph, box, cell, head, muted;
 
@@ -73,6 +73,12 @@ final class MarkdownPreview {
     private boolean serif;
 
     void setSerif(boolean serif) { this.serif = serif; }
+
+    void setStylePalette(Color accent, Color surface) {
+        this.accentColor = accent;
+        this.surfaceColor = surface;
+        palette();
+    }
 
     void render(String source, boolean dark) { render(source, dark, NOTHING); }
 
@@ -158,8 +164,8 @@ final class MarkdownPreview {
                 SimpleAttributeSet attr = new SimpleAttributeSet();
                 StyleConstants.setBold(attr, true);
                 StyleConstants.setFontSize(attr, UIScale.scale(headingSize(level)));
-                StyleConstants.setForeground(attr, color(TokenType.HEADING));
-                StyleConstants.setSpaceAbove(attr, level <= 2 ? 16f : 12f);
+                StyleConstants.setForeground(attr, level <= 2 ? headingColor : text);
+                StyleConstants.setSpaceAbove(attr, level <= 2 ? 18f : 12f);
                 StyleConstants.setSpaceBelow(attr, 6f);
                 insert(target, document.source(block), attr, attr);
                 break;
@@ -303,8 +309,16 @@ final class MarkdownPreview {
     private void palette() {
         java.util.Arrays.fill(tokenColors, null);
         text = dark ? new Color(0xE5ECF6) : new Color(0x172033);
-        codeBackground = dark ? new Color(0x223046) : new Color(0xF1F5F9);
-        tableHead = dark ? new Color(0x223046) : new Color(0xEFF3F8);
+        Color accent = accentColor != null ? accentColor : color(TokenType.HEADING);
+        headingColor = dark ? StyleChrome.mix(accent, Color.WHITE, 0.12f)
+                : StyleChrome.mix(accent, new Color(0x172033), 0.22f);
+        if (surfaceColor != null) {
+            codeBackground = StyleChrome.mix(surfaceColor, dark ? Color.WHITE : accent, dark ? 0.08f : 0.07f);
+            tableHead = StyleChrome.mix(surfaceColor, accent, dark ? 0.16f : 0.11f);
+        } else {
+            codeBackground = dark ? new Color(0x223046) : new Color(0xF1F5F9);
+            tableHead = dark ? new Color(0x223046) : new Color(0xEFF3F8);
+        }
         mutedColor = SyntaxPainter.color(TokenType.QUOTE, dark);
 
         bold = new SimpleAttributeSet();
@@ -329,7 +343,8 @@ final class MarkdownPreview {
         StyleConstants.setUnderline(link, true);
 
         paragraph = new SimpleAttributeSet();
-        StyleConstants.setSpaceBelow(paragraph, UIScale.scale(6f));
+        StyleConstants.setLineSpacing(paragraph, 0.24f);
+        StyleConstants.setSpaceBelow(paragraph, UIScale.scale(7f));
 
         box = new SimpleAttributeSet();
         StyleConstants.setFontFamily(box, Font.MONOSPACED);

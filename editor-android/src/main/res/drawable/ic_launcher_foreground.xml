@@ -1,5 +1,49 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:pathData="M35,28h28l12,12v40H35z" />
-    <path android:fillColor="#DCE7FF" android:pathData="M63,28v12h12z" />
-    <path android:strokeColor="#2859BD" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M44,50h22M44,59h22M44,68h14" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 柔和纸页投影 -->
+    <path
+        android:fillColor="#380F172A"
+        android:pathData="M34,27h24l13,13v39c0,2.2 -1.8,4 -4,4H34c-2.2,0 -4,-1.8 -4,-4V31c0,-2.2 1.8,-4 4,-4z" />
+    <!-- 折角纯白纸页 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32,24h24l13,13v39c0,2.2 -1.8,4 -4,4H32c-2.2,0 -4,-1.8 -4,-4V28c0,-2.2 1.8,-4 4,-4z" />
+    <!-- 冰蓝折角 -->
+    <path
+        android:fillColor="#BFDBFE"
+        android:pathData="M56,24l13,13H59c-1.7,0 -3,-1.3 -3,-3V24z" />
+    <!-- 标题与正文线条 -->
+    <path
+        android:strokeColor="#2563EB"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:pathData="M37,42h15" />
+    <path
+        android:strokeColor="#64748B"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:pathData="M37,52h24" />
+    <path
+        android:strokeColor="#94A3B8"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:pathData="M37,62h17" />
+    <!-- 右下角天青钢笔编辑徽章 -->
+    <path
+        android:fillColor="#330F172A"
+        android:pathData="M65,61h11c4.4,0 8,3.6 8,8v11c0,4.4 -3.6,8 -8,8H65c-4.4,0 -8,-3.6 -8,-8V69c0,-4.4 3.6,-8 8,-8z" />
+    <path
+        android:fillColor="#0EA5E9"
+        android:pathData="M64,59h11c4.4,0 8,3.6 8,8v11c0,4.4 -3.6,8 -8,8H64c-4.4,0 -8,-3.6 -8,-8V67c0,-4.4 3.6,-8 8,-8z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M64.5,77.5L74.5,67.5" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M62.5,77.2a1.8,1.8 0 1,0 3.6,0a1.8,1.8 0 1,0 -3.6,0z" />
 </vector>
