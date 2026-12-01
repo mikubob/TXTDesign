@@ -512,6 +512,7 @@ public final class GuiTest {
                         if (ink != null) check(contrast(ink, background) >= 4.5);
                     }
                     window.validate();
+                    checkToolbarAlignment();
                     return null;
                 });
                 if (style != EditorTheme.Style.CLASSIC) {
@@ -665,6 +666,31 @@ public final class GuiTest {
             throw new AssertionError("编辑区可见高度不足：" + window.area.getVisibleRect() + "\n" + geometry);
         }
         checks++;
+    }
+
+    private static void checkToolbarAlignment() {
+        int expectedY = -1;
+        int expectedH = -1;
+        for (Component c : window.toolbar.getComponents()) {
+            if (!c.isVisible() || !(c instanceof AbstractButton)) continue;
+            if (expectedH < 0) {
+                expectedY = c.getY();
+                expectedH = c.getHeight();
+            } else {
+                eq(expectedH, c.getHeight());
+                eq(expectedY, c.getY());
+            }
+        }
+        check(expectedH > 0);
+        JButton open = button(window.toolbar, "打开…");
+        JButton recent = button(window.toolbar, txteditor.core.TextKeys.RECENT_FILES);
+        eq(open.getX() + open.getWidth(), recent.getX());
+        eq(open.getHeight(), recent.getHeight());
+        JButton undo = button(window.toolbar, "撤销");
+        JButton redo = button(window.toolbar, "重做");
+        eq(undo.getX() + undo.getWidth(), redo.getX());
+        eq(undo.getWidth(), redo.getWidth());
+        eq(undo.getHeight(), redo.getHeight());
     }
 
     private static void checkContrast() {

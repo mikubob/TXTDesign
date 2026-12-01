@@ -93,6 +93,9 @@ final class StyleChrome {
         };
     }
 
+    /** 90° 圆弧的三次贝塞尔控制点系数 4*(sqrt(2)-1)/3，避免 quadTo 大圆角时外鼓歪曲。 */
+    private static final float ARC_KAPPA = 0.55228475f;
+
     /** 根据组合位置生成四角独立圆角路径（支持拆分按钮 / 按钮组无缝衔接）。 */
     private static Path2D roundedShape(float x, float y, float w, float h, float arc, Position pos) {
         float r = Math.min(arc / 2f, Math.min(w, h) / 2f);
@@ -103,15 +106,44 @@ final class StyleChrome {
         Path2D p = new Path2D.Float();
         p.moveTo(x + tl, y);
         p.lineTo(x + w - tr, y);
-        if (tr > 0) p.quadTo(x + w, y, x + w, y + tr);
+        if (tr > 0) {
+            float k = tr * ARC_KAPPA;
+            p.curveTo(x + w - tr + k, y, x + w, y + tr - k, x + w, y + tr);
+        }
         p.lineTo(x + w, y + h - br);
-        if (br > 0) p.quadTo(x + w, y + h, x + w - br, y + h);
+        if (br > 0) {
+            float k = br * ARC_KAPPA;
+            p.curveTo(x + w, y + h - br + k, x + w - br + k, y + h, x + w - br, y + h);
+        }
         p.lineTo(x + bl, y + h);
-        if (bl > 0) p.quadTo(x, y + h, x, y + h - bl);
+        if (bl > 0) {
+            float k = bl * ARC_KAPPA;
+            p.curveTo(x + bl - k, y + h, x, y + h - bl + k, x, y + h - bl);
+        }
         p.lineTo(x, y + tl);
-        if (tl > 0) p.quadTo(x, y, x + tl, y);
+        if (tl > 0) {
+            float k = tl * ARC_KAPPA;
+            p.curveTo(x, y + tl - k, x + tl - k, y, x + tl, y);
+        }
         p.closePath();
         return p;
+    }
+
+    private static int extraBottomLogical(EditorTheme.Style style) {
+        return style == EditorTheme.Style.TACTILE ? 3 : (style == EditorTheme.Style.RETRO ? 2 : 0);
+    }
+
+    /** 统一同一排按钮的目标高度，消除工具栏、查找栏和状态栏内的参差不齐。 */
+    private static int targetHeight(Role role, Position pos, EditorTheme.Style style) {
+        int extra = extraBottomLogical(style);
+        if (role == Role.PILL && pos != Position.STANDALONE) {
+            return UIScale.scale(24 + extra);
+        }
+        if (role == Role.COMPACT) {
+            return UIScale.scale(28 + extra);
+        }
+        int base = (style == EditorTheme.Style.STUDIO || style == EditorTheme.Style.MICA) ? 30 : 32;
+        return UIScale.scale(base + extra);
     }
 
     /** 带平滑 hover / press / ripple / shimmer 动效的多风格原生按钮。 */
@@ -143,14 +175,9 @@ final class StyleChrome {
         }
 
         private void initMotion() {
-            setContentAreaFilled(false);
-            setFocusPainted(false);
-            setBorderPainted(false);
-            setOpaque(false);
-            setRolloverEnabled(true);
-            setIconTextGap(UIScale.scale(6));
+            setAlignmentY(Component.CENTER_ALIGNMENT);
+            applyChromeDefaults();
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            updatePadding();
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) { hovered = true; Motion.wake(StyledButton.this); }
                 @Override public void mouseExited(MouseEvent e) { hovered = false; pressed = false; Motion.wake(StyledButton.this); }
@@ -167,26 +194,73 @@ final class StyleChrome {
             });
         }
 
+        private void applyChromeDefaults() {
+            setContentAreaFilled(false);
+            setFocusPainted(false);
+            setBorderPainted(false);
+            setOpaque(false);
+            setRolloverEnabled(true);
+            setIconTextGap(UIScale.scale(6));
+            updatePadding();
+        }
+
+        @Override public void updateUI() {
+            super.updateUI();
+            if (role != null) applyChromeDefaults();
+        }
+
         void setEditorStyle(EditorTheme.Style style) {
             this.style = style == null ? EditorTheme.Style.CLASSIC : style;
             updatePadding();
+            revalidate();
             repaint();
         }
 
+        private boolean isNarrowDropdown() {
+            return role == Role.ICON && position == Position.RIGHT
+                    && getIcon() != null && getIcon().getIconWidth() <= UIScale.scale(14)
+                    && (getText() == null || getText().isEmpty());
+        }
+
         private void updatePadding() {
-            int v = role == Role.PILL ? 4 : role == Role.COMPACT ? 5 : 6;
-            int h = role == Role.ICON ? 8 : role == Role.PILL ? 10 : role == Role.COMPACT ? 9 : 11;
-            if (position == Position.RIGHT && role == Role.ICON) h = 6;
+            int v = (role == Role.PILL && position != Position.STANDALONE) ? 2 : role == Role.COMPACT ? 4 : 5;
+            int h = role == Role.ICON ? 8 : role == Role.PILL ? 11 : role == Role.COMPACT ? 9 : 11;
+            if (isNarrowDropdown()) h = 5;
             if (position == Position.LEFT && role == Role.GHOST) h = 10;
             if (style == EditorTheme.Style.STUDIO || style == EditorTheme.Style.MICA) {
-                v = Math.max(4, v - 1);
-                h = Math.max(6, h - 1);
+                v = Math.max(2, v - 1);
+                h = Math.max(5, h - 1);
             }
-            int extraBottom = (style == EditorTheme.Style.TACTILE) ? 3 : (style == EditorTheme.Style.RETRO ? 2 : 0);
+            int extraBottom = extraBottomLogical(style);
             int extraLeft = (style == EditorTheme.Style.NOTEBOOK && position == Position.STANDALONE && role != Role.ICON && role != Role.PILL) ? 3 : 0;
             setBorder(BorderFactory.createEmptyBorder(
                     UIScale.scale(v), UIScale.scale(h + extraLeft),
                     UIScale.scale(v + extraBottom), UIScale.scale(h)));
+        }
+
+        @Override public Dimension getPreferredSize() {
+            Dimension d = super.getPreferredSize();
+            int targetH = targetHeight(role, position, style);
+            int h = Math.max(d.height, targetH);
+            int w = d.width;
+            if (role == Role.ICON && (getText() == null || getText().isEmpty())) {
+                if (isNarrowDropdown()) {
+                    w = Math.max(w, UIScale.scale(22));
+                } else {
+                    // 独立图标按钮与撤销/重做图标组保持等宽高，避免圆角矩形被拉扁或左右不等宽。
+                    int square = h - UIScale.scale(extraBottomLogical(style));
+                    w = Math.max(w, square);
+                }
+            }
+            return new Dimension(w, h);
+        }
+
+        @Override public Dimension getMinimumSize() {
+            return getPreferredSize();
+        }
+
+        @Override public Dimension getMaximumSize() {
+            return getPreferredSize();
         }
 
         @Override public boolean step(float dt) {
@@ -234,14 +308,9 @@ final class StyleChrome {
 
         StyledToggleButton(Action action) {
             super(action);
-            setContentAreaFilled(false);
-            setFocusPainted(false);
-            setBorderPainted(false);
-            setOpaque(false);
-            setRolloverEnabled(true);
-            setIconTextGap(UIScale.scale(6));
+            setAlignmentY(Component.CENTER_ALIGNMENT);
+            applyChromeDefaults();
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            updatePadding();
             addChangeListener(e -> Motion.wake(StyledToggleButton.this));
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) { hovered = true; Motion.wake(StyledToggleButton.this); }
@@ -259,9 +328,25 @@ final class StyleChrome {
             });
         }
 
+        private void applyChromeDefaults() {
+            setContentAreaFilled(false);
+            setFocusPainted(false);
+            setBorderPainted(false);
+            setOpaque(false);
+            setRolloverEnabled(true);
+            setIconTextGap(UIScale.scale(6));
+            updatePadding();
+        }
+
+        @Override public void updateUI() {
+            super.updateUI();
+            if (style != null) applyChromeDefaults();
+        }
+
         void setEditorStyle(EditorTheme.Style style) {
             this.style = style == null ? EditorTheme.Style.CLASSIC : style;
             updatePadding();
+            revalidate();
             repaint();
         }
 
@@ -272,10 +357,25 @@ final class StyleChrome {
         }
 
         private void updatePadding() {
+            int v = (style == EditorTheme.Style.STUDIO || style == EditorTheme.Style.MICA) ? 4 : 5;
             int left = (style == EditorTheme.Style.TACTILE || style == EditorTheme.Style.PAPER) ? 34 : 25;
             int right = 12;
-            int bottom = style == EditorTheme.Style.TACTILE ? 9 : style == EditorTheme.Style.RETRO ? 8 : 6;
-            setBorder(BorderFactory.createEmptyBorder(UIScale.scale(6), UIScale.scale(left), UIScale.scale(bottom), UIScale.scale(right)));
+            int bottom = v + extraBottomLogical(style);
+            setBorder(BorderFactory.createEmptyBorder(UIScale.scale(v), UIScale.scale(left), UIScale.scale(bottom), UIScale.scale(right)));
+        }
+
+        @Override public Dimension getPreferredSize() {
+            Dimension d = super.getPreferredSize();
+            int h = Math.max(d.height, targetHeight(Role.SEGMENT, Position.STANDALONE, style));
+            return new Dimension(d.width, h);
+        }
+
+        @Override public Dimension getMinimumSize() {
+            return getPreferredSize();
+        }
+
+        @Override public Dimension getMaximumSize() {
+            return getPreferredSize();
         }
 
         @Override public boolean step(float dt) {
@@ -377,7 +477,10 @@ final class StyleChrome {
         if (style == EditorTheme.Style.TACTILE) {
             float lip = UIScale.scale(3.0f);
             float pad = UIScale.scale(0.8f);
-            float bw = w - pad * 2;
+            float bleed = UIScale.scale(2.4f);
+            float sx = (pos == Position.MIDDLE || pos == Position.RIGHT) ? -bleed : pad;
+            float sr = (pos == Position.LEFT || pos == Position.MIDDLE) ? w + bleed : w - pad;
+            float bw = sr - sx;
             float bh = h - lip - pad * 2;
             float arc = UIScale.scale(10f);
             Color ink = dark ? new Color(0x0C0E0A) : new Color(0x23271E);
@@ -385,7 +488,7 @@ final class StyleChrome {
                     ? mix(accent, Color.BLACK, 0.35f)
                     : (dark ? new Color(0x141711) : mix(border, ink, 0.45f));
             // 底部厚实键帽底座（始终固定在底，按压时顶面下沉盖住底座）
-            Path2D baseShape = roundedShape(pad, pad + lip, bw, bh, arc, pos);
+            Path2D baseShape = roundedShape(sx, pad + lip, bw, bh, arc, pos);
             g.setColor(c.isEnabled() ? lipColor : withAlpha(lipColor, 90));
             g.fill(baseShape);
             g.setStroke(new BasicStroke(UIScale.scale(1.6f)));
@@ -402,24 +505,32 @@ final class StyleChrome {
                 fill = mix(surface, mix(surface, accent, 0.14f), hover);
             }
             if (!c.isEnabled()) fill = mix(base, surface, 0.45f);
-            Path2D cap = roundedShape(pad, pad + dy, bw, bh, arc, pos);
+            Path2D cap = roundedShape(sx, pad + dy, bw, bh, arc, pos);
             g.setColor(fill);
             g.fill(cap);
             // 键帽顶部微高光
             if (c.isEnabled() && !dark) {
+                float hl = (pos == Position.MIDDLE || pos == Position.RIGHT) ? 0f : pad + UIScale.scale(4);
+                float hr = (pos == Position.LEFT || pos == Position.MIDDLE) ? w : w - pad - UIScale.scale(4);
                 g.setColor(new Color(255, 255, 255, role == Role.PRIMARY ? 60 : 140));
-                g.draw(new Line2D.Float(pad + UIScale.scale(4), pad + dy + UIScale.scale(1.2f),
-                        pad + bw - UIScale.scale(4), pad + dy + UIScale.scale(1.2f)));
+                g.draw(new Line2D.Float(hl, pad + dy + UIScale.scale(1.2f), hr, pad + dy + UIScale.scale(1.2f)));
             }
             g.setStroke(new BasicStroke(UIScale.scale(1.6f)));
             g.setColor(c.isEnabled() ? ink : withAlpha(ink, 90));
             g.draw(cap);
+            if (pos == Position.MIDDLE || pos == Position.RIGHT) {
+                g.setColor(c.isEnabled() ? withAlpha(ink, 170) : withAlpha(ink, 80));
+                g.fillRect(0, Math.round(pad + dy), Math.max(1, UIScale.scale(1)), Math.round(bh + lip - dy));
+            }
             return;
         }
 
         // 2. 复古机械台（经典合成器 / Win95 双层 3D Bevel 机械按键）
         if (style == EditorTheme.Style.RETRO) {
-            int bw = w - 1, bh = h - 1;
+            boolean joinLeft = pos == Position.MIDDLE || pos == Position.RIGHT;
+            boolean joinRight = pos == Position.LEFT || pos == Position.MIDDLE;
+            int bw = joinRight ? w : w - 1;
+            int bh = h - 1;
             boolean sunken = press > 0.45f || (role == Role.SEGMENT && selected && press < 0.2f);
             Color fill = role == Role.PRIMARY
                     ? mix(accent, dark ? Color.WHITE : Color.BLACK, hover * 0.08f + press * 0.12f)
@@ -434,14 +545,16 @@ final class StyleChrome {
             int s2 = Math.max(2, UIScale.scale(2));
             g.setColor(tl);
             g.fillRect(0, 0, bw, s2);
-            g.fillRect(0, 0, s2, bh);
+            if (!joinLeft) g.fillRect(0, 0, s2, bh);
             g.setColor(br);
             g.fillRect(0, bh - s2, bw, s2);
-            g.fillRect(bw - s2, 0, s2, bh);
+            if (!joinRight) g.fillRect(bw - s2, 0, s2, bh);
             // 内层微光面
             if (!sunken && role != Role.PRIMARY) {
                 g.setColor(withAlpha(hi, dark ? 40 : 110));
-                g.drawRect(s2, s2, bw - s2 * 2 - 1, bh - s2 * 2 - 1);
+                int ix = joinLeft ? 0 : s2;
+                int iw = bw - ix - (joinRight ? 0 : s2);
+                g.drawRect(ix, s2, Math.max(0, iw - 1), bh - s2 * 2 - 1);
             }
             // 主按钮右上角迷你机械指示点
             if (role == Role.PRIMARY && c.isEnabled()) {
@@ -450,19 +563,30 @@ final class StyleChrome {
                 g.fill(new Ellipse2D.Float(bw - UIScale.scale(8f), UIScale.scale(4.5f), d, d));
             }
             g.setColor(withAlpha(Color.BLACK, dark ? 150 : 80));
-            g.drawRect(0, 0, bw - 1, bh - 1);
+            g.drawLine(0, 0, bw - 1, 0);
+            g.drawLine(0, bh - 1, bw - 1, bh - 1);
+            if (!joinLeft) g.drawLine(0, 0, 0, bh - 1);
+            if (!joinRight) g.drawLine(bw - 1, 0, bw - 1, bh - 1);
+            if (joinLeft) {
+                g.setColor(withAlpha(Color.BLACK, dark ? 120 : 65));
+                g.fillRect(0, s2, Math.max(1, UIScale.scale(1)), bh - s2 * 2);
+            }
             return;
         }
 
         // 3. 现代与特色风格（CLASSIC / PAPER / STUDIO / MICA / NOTEBOOK / STICKY）
-        float arc = UIScale.scale(role == Role.PILL || (role == Role.SEGMENT && style == EditorTheme.Style.PAPER)
-                ? h : Math.max(4, style.arc * 1.4f));
-        if (style == EditorTheme.Style.STUDIO) arc = UIScale.scale(4f);
         float pad = UIScale.scale(1f);
-        float bw = w - pad * 2, bh = h - pad * 2;
-        Path2D shape = roundedShape(pad, pad, bw, bh, arc, pos);
+        float bleed = UIScale.scale(2.5f);
+        float sx = (pos == Position.MIDDLE || pos == Position.RIGHT) ? -bleed : pad;
+        float sr = (pos == Position.LEFT || pos == Position.MIDDLE) ? w + bleed : w - pad;
+        float bw = sr - sx;
+        float bh = h - pad * 2f;
+        float arc = (role == Role.PILL || (role == Role.SEGMENT && style == EditorTheme.Style.PAPER))
+                ? bh
+                : (style == EditorTheme.Style.STUDIO ? UIScale.scale(4f) : UIScale.scale(Math.max(4f, style.arc * 1.2f)));
+        Path2D shape = roundedShape(sx, pad, bw, bh, arc, pos);
 
-        // 主保存按钮（渐变 + 顶部内高光 + 投影 + 悬停微流光 + 点击水波纹）
+        // 主保存按钮（渐变 + 顶部内高光 + 悬停微流光 + 点击水波纹）
         if (role == Role.PRIMARY) {
             Color top = mix(accent, Color.WHITE, dark ? 0.12f : 0.14f);
             Color bot = mix(accent, Color.BLACK, 0.10f);
@@ -478,32 +602,20 @@ final class StyleChrome {
                 top = mix(base, border, 0.55f);
                 bot = top;
             }
-            if (c.isEnabled() && !dark) {
-                // 柔和彩色投影
-                g.setColor(withAlpha(accent, Math.round(38 + hover * 34)));
-                g.fill(roundedShape(pad, pad + UIScale.scale(1.6f), bw, bh, arc, pos));
-            }
             g.setPaint(new GradientPaint(0, pad, top, 0, pad + bh, bot));
             g.fill(shape);
-            // 顶部内高光边（Apple / Linear 精致感）
+            // 顶部内高光边（Apple / Linear 精致感，严格裁剪在按钮轮廓内）
             if (c.isEnabled()) {
                 Shape oldClip = g.getClip();
                 g.clip(shape);
                 g.setStroke(new BasicStroke(UIScale.scale(1f)));
-                g.setColor(new Color(255, 255, 255, dark ? 55 : 95));
-                g.draw(roundedShape(pad + 0.5f, pad + 0.5f, bw - 1f, bh - 1f, Math.max(2f, arc - 1f), pos));
-                // 纸本主按钮内部细线火漆章装饰
-                if (style == EditorTheme.Style.PAPER) {
-                    float inset = UIScale.scale(2.8f);
-                    g.setStroke(new BasicStroke(UIScale.scale(0.8f)));
-                    g.setColor(new Color(255, 255, 255, 90));
-                    g.draw(roundedShape(pad + inset, pad + inset, bw - inset * 2, bh - inset * 2, Math.max(2f, arc - 4f), pos));
-                }
+                g.setColor(new Color(255, 255, 255, dark ? 48 : 80));
+                g.draw(roundedShape(sx + 0.5f, pad + 0.5f, bw - 1f, bh - 1f, Math.max(2f, arc - 1f), pos));
                 // 悬停斜向微流光
                 if (hover > 0.05f && hover < 0.99f) {
-                    float sx = -bw * 0.4f + (bw * 1.8f) * hover;
-                    g.setPaint(new GradientPaint(sx, 0, new Color(255, 255, 255, 0),
-                            sx + bw * 0.35f, bh, new Color(255, 255, 255, 55), true));
+                    float flx = -bw * 0.4f + (bw * 1.8f) * hover;
+                    g.setPaint(new GradientPaint(flx, 0, new Color(255, 255, 255, 0),
+                            flx + bw * 0.35f, bh, new Color(255, 255, 255, 55), true));
                     g.fillRect(0, 0, w, h);
                 }
                 paintRipple(g, Color.WHITE, ripple, rx, ry, Math.max(w, h));
@@ -531,11 +643,6 @@ final class StyleChrome {
             fill = mix(fill, pressFill, press);
             if (!alwaysBoxed) fill = withAlpha(fill, Math.round(255 * Math.min(1f, Math.max(fillAlpha, 1f - ripple))));
 
-            // 轻盈底投影（经典/云母/便签）
-            if (alwaysBoxed && !dark && c.isEnabled() && (style == EditorTheme.Style.CLASSIC || style == EditorTheme.Style.MICA || style == EditorTheme.Style.STICKY)) {
-                g.setColor(new Color(15, 23, 42, Math.round(14 + hover * 10)));
-                g.fill(roundedShape(pad, pad + UIScale.scale(1.1f), bw, bh, arc, pos));
-            }
             g.setColor(fill);
             g.fill(shape);
 
@@ -557,10 +664,11 @@ final class StyleChrome {
                 // 迷你便签右上角折角细节
                 if (pos == Position.STANDALONE || pos == Position.RIGHT) {
                     float f = UIScale.scale(5f);
+                    float rxEdge = w - pad;
                     Path2D dogEar = new Path2D.Float();
-                    dogEar.moveTo(pad + bw - f, pad);
-                    dogEar.lineTo(pad + bw, pad + f);
-                    dogEar.lineTo(pad + bw - f, pad + f);
+                    dogEar.moveTo(rxEdge - f, pad);
+                    dogEar.lineTo(rxEdge, pad + f);
+                    dogEar.lineTo(rxEdge - f, pad + f);
                     dogEar.closePath();
                     g.setColor(withAlpha(accent, dark ? 75 : 55));
                     g.fill(dogEar);
@@ -576,15 +684,20 @@ final class StyleChrome {
                 g.setStroke(new BasicStroke(UIScale.scale(1f)));
                 g.setColor(mix(border, accent, Math.max(hover, slide) * 0.75f));
                 g.draw(shape);
-                // 工程四角准星角标（hover/选中时平滑展开）
+                // 工程四角准星角标（hover/选中时平滑展开，仅画在外侧角）
                 float amt = Math.max(hover, slide);
                 if (amt > 0.05f) {
                     float len = UIScale.scale(4.5f) * amt;
                     g.setColor(withAlpha(accent, Math.round(230 * amt)));
-                    g.draw(new Line2D.Float(pad, pad, pad + len, pad));
-                    g.draw(new Line2D.Float(pad, pad, pad, pad + len));
-                    g.draw(new Line2D.Float(pad + bw, pad + bh, pad + bw - len, pad + bh));
-                    g.draw(new Line2D.Float(pad + bw, pad + bh, pad + bw, pad + bh - len));
+                    if (pos == Position.STANDALONE || pos == Position.LEFT) {
+                        g.draw(new Line2D.Float(pad, pad, pad + len, pad));
+                        g.draw(new Line2D.Float(pad, pad, pad, pad + len));
+                    }
+                    if (pos == Position.STANDALONE || pos == Position.RIGHT) {
+                        float rxEdge = w - pad;
+                        g.draw(new Line2D.Float(rxEdge, pad + bh, rxEdge - len, pad + bh));
+                        g.draw(new Line2D.Float(rxEdge, pad + bh, rxEdge, pad + bh - len));
+                    }
                 }
             } else if (style == EditorTheme.Style.NOTEBOOK) {
                 g.setStroke(new BasicStroke(UIScale.scale(1f)));
@@ -603,16 +716,22 @@ final class StyleChrome {
                 g.setColor(withAlpha(mix(border, accent, Math.max(hover, slide) * 0.55f),
                         alwaysBoxed ? 210 : Math.round(150 * hover)));
                 g.draw(shape);
-                // 纸本悬停时底部焦糖金细线由中心向两侧展开
-                if (hover > 0.05f && role != Role.SEGMENT) {
-                    float half = (bw * 0.36f) * hover;
-                    float cx = pad + bw / 2f;
-                    g.setStroke(new BasicStroke(UIScale.scale(1.5f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                    g.setColor(withAlpha(accent, Math.round(210 * hover)));
-                    g.draw(new Line2D.Float(cx - half, pad + bh - UIScale.scale(1.5f), cx + half, pad + bh - UIScale.scale(1.5f)));
+                // 纸本文字按钮悬停时底部焦糖金细线（限定在平直底边内，图标/圆钮不画，避免戳出圆角）
+                if (hover > 0.05f && role == Role.GHOST) {
+                    float flatSpan = Math.max(0f, (w - pad * 2f) - Math.min(arc, bh));
+                    if (flatSpan > UIScale.scale(6f)) {
+                        float half = (flatSpan * 0.44f) * hover;
+                        float cx = w / 2f;
+                        Shape oldClip = g.getClip();
+                        g.clip(shape);
+                        g.setStroke(new BasicStroke(UIScale.scale(1.4f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                        g.setColor(withAlpha(accent, Math.round(205 * hover)));
+                        g.draw(new Line2D.Float(cx - half, pad + bh - UIScale.scale(1.2f), cx + half, pad + bh - UIScale.scale(1.2f)));
+                        g.setClip(oldClip);
+                    }
                 }
             } else {
-                // CLASSIC 现代极简边框 + 柔和顶高光
+                // CLASSIC 现代极简边框
                 g.setStroke(new BasicStroke(UIScale.scale(1f)));
                 int alpha = alwaysBoxed ? 215 : Math.round(170 * hover);
                 g.setColor(withAlpha(mix(border, accent, Math.max(hover, slide) * 0.55f), alpha));
@@ -620,10 +739,11 @@ final class StyleChrome {
             }
         }
 
-        // 组合按钮内部细分割线（右侧按钮在左边缘画 1px 柔和分隔）
+        // 组合按钮内部单条柔和分割线（相邻按钮零缝隙，仅右侧/中间在左边缘画 1px 分隔）
         if (pos == Position.MIDDLE || pos == Position.RIGHT) {
-            g.setColor(withAlpha(border, 150));
-            g.fillRect(0, UIScale.scale(5), Math.max(1, UIScale.scale(1)), h - UIScale.scale(10));
+            g.setColor(withAlpha(border, 175));
+            g.fillRect(0, Math.round(pad + UIScale.scale(3f)), Math.max(1, UIScale.scale(1)),
+                    Math.max(1, Math.round(bh - UIScale.scale(6f))));
         }
 
         if (c.hasFocus() && c.isFocusOwner()) {

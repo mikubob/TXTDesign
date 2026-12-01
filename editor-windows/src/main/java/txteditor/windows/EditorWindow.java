@@ -77,7 +77,7 @@ public final class EditorWindow extends JFrame {
     private JRadioButtonMenuItem themeSystem, themeLight, themeDark;
     private JButton searchToggle;
     private JPanel shell, document, footer;
-    private StyleChrome.ToolbarPanel toolbar;
+    StyleChrome.ToolbarPanel toolbar;
     private JButton outlineButton, toolbarSave;
     private StyleChrome.StyledButton stylePickerButton, themeToggleButton;
     private final List<StyleChrome.StyledButton> styledButtons = new ArrayList<StyleChrome.StyledButton>();
@@ -239,6 +239,8 @@ public final class EditorWindow extends JFrame {
         toolbarSave = save;
         toolbar.add(save); toolbar.add(Box.createHorizontalStrut(UIScale.scale(10)));
         JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
+        separator.setAlignmentY(Component.CENTER_ALIGNMENT);
+        separator.setPreferredSize(UIScale.scale(new Dimension(1, 20)));
         separator.setMaximumSize(UIScale.scale(new Dimension(1, 20))); toolbar.add(separator);
         toolbar.add(Box.createHorizontalStrut(UIScale.scale(10)));
         toolbar.add(styledButton(undoAction, UNDO, true, StyleChrome.Role.ICON).position(StyleChrome.Position.LEFT));
@@ -264,6 +266,8 @@ public final class EditorWindow extends JFrame {
         toolbar.add(previewToggle);
         toolbar.add(Box.createHorizontalStrut(UIScale.scale(8)));
         JSeparator rightSep = new JSeparator(SwingConstants.VERTICAL);
+        rightSep.setAlignmentY(Component.CENTER_ALIGNMENT);
+        rightSep.setPreferredSize(UIScale.scale(new Dimension(1, 20)));
         rightSep.setMaximumSize(UIScale.scale(new Dimension(1, 20))); toolbar.add(rightSep);
         toolbar.add(Box.createHorizontalStrut(UIScale.scale(8)));
 
@@ -295,7 +299,7 @@ public final class EditorWindow extends JFrame {
         StyleChrome.StyledButton toggleReplace = styledButton(action("展开或收起替换", null,
                 this::toggleReplace), null, false, StyleChrome.Role.COMPACT);
         toggleReplace.setText("替换");
-        searchPanel = new SearchBar(previous, next, styledButton(closeSearch, CLOSE, true, StyleChrome.Role.ICON),
+        searchPanel = new SearchBar(previous, next, styledButton(closeSearch, CLOSE, true, StyleChrome.Role.COMPACT),
                 toggleReplace, styledButton(replaceAction, null, false, StyleChrome.Role.COMPACT),
                 styledButton(replaceAllAction, null, false, StyleChrome.Role.COMPACT));
         query = searchPanel.query;
@@ -680,7 +684,7 @@ public final class EditorWindow extends JFrame {
         stylePickerButton.setIcon(StyleChrome.swatchIcon(style, dark));
         stylePickerButton.setText(getWidth() >= UIScale.scale(880) ? style.title : "");
         stylePickerButton.setToolTipText(TextKeys.UI_STYLE + "：" + style.title);
-        themeToggleButton.setIcon(new EditorIcon(dark ? SUN : MOON, 17));
+        themeToggleButton.setIcon(new EditorIcon(dark ? SUN : MOON, 16));
         themeToggleButton.setToolTipText(dark ? "切换到浅色主题" : "切换到深色主题");
         split.setDividerSize(split.getRightComponent() == null ? 0 : dividerSize());
         split.setBackground(style == EditorTheme.Style.MICA ? line : UIManager.getColor("Panel.background"));

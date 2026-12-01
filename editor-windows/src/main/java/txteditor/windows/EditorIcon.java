@@ -76,12 +76,12 @@ final class EditorIcon extends FlatAbstractIcon {
                 break;
             case MOON:
                 Path2D moon = new Path2D.Double();
-                moon.moveTo(12.2, 3.6);
-                moon.curveTo(7.4, 4.1, 4.0, 8.4, 4.8, 13.0);
-                moon.curveTo(5.6, 17.2, 10.4, 19.2, 14.6, 16.8);
-                moon.curveTo(15.6, 16.2, 16.4, 15.3, 16.8, 14.3);
-                moon.curveTo(13.0, 14.8, 9.6, 11.8, 10.2, 7.8);
-                moon.curveTo(10.5, 6.0, 11.2, 4.6, 12.2, 3.6);
+                moon.moveTo(11.8, 3.2);
+                moon.curveTo(7.4, 3.6, 4.1, 7.3, 4.6, 11.7);
+                moon.curveTo(5.1, 15.8, 9.3, 17.8, 13.4, 16.0);
+                moon.curveTo(14.5, 15.5, 15.4, 14.7, 16.0, 13.7);
+                moon.curveTo(12.4, 14.0, 9.3, 11.2, 9.8, 7.5);
+                moon.curveTo(10.0, 5.8, 10.8, 4.3, 11.8, 3.2);
                 moon.closePath();
                 g.draw(moon); break;
             default: throw new AssertionError(kind);
